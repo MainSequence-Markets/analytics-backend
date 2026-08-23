@@ -4,14 +4,14 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "marketsanalytics"
-version = "0.1.3"
+version = "0.1.4"
 readme = "README.md"
 requires-python = ">=3.13,<3.14"
 dependencies = [
   "fastapi>=0.110,<1",
   "mainsequence>=6.0.46,<7",
   "ms-markets[portfolios]>=0.0.108",
-  "valmer-connectors",
+  "valmer-connectors @ git+https://github.com/mainsequence-projects/valmer-connectors.git@9f23c520afa6d428e6d58e8dc600a6c3c31c2ddd",
   "uvicorn>=0.29,<1",
 ]
 
@@ -70,10 +70,6 @@ ignore = ["E203", "E501"]
 [tool.ruff.lint.isort]
 # Treat these as your own packages so they sort as "first-party".
 known-first-party = ["agent_release", "api", "mainsequence", "src"]
-
-[tool.uv.sources]
-ms-markets = { path = "../mainsequencemarkets-fc293183-14af-4322-bd9d-5c0f91caecca", editable = true }
-valmer-connectors = { path = "../valmer-connectors-64338319-bd19-48db-bf14-945d8debb9be", editable = true }
 
 [dependency-groups]
 dev = [

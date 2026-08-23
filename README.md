@@ -14,8 +14,9 @@ Studio. Weekly fund extraction and update-state APIs are owned by the separate
 uv sync
 ```
 
-The project uses the adjacent local ms-markets and Valmer connector checkouts recorded in
-`pyproject.toml`. It supports Python 3.13.
+The project uses the published `ms-markets` package and a commit-pinned public
+`valmer-connectors` source dependency recorded in `pyproject.toml`, so local and isolated release
+builds resolve the same inputs. It supports Python 3.13.
 
 ## Run
 

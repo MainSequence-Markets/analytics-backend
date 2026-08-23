@@ -10,7 +10,7 @@ resolution-markers = [
 [manifest]
 overrides = [
     { name = "mainsequence", specifier = ">=6.0.46,<7" },
-    { name = "ms-markets", extras = ["portfolios"], editable = "../mainsequencemarkets-fc293183-14af-4322-bd9d-5c0f91caecca" },
+    { name = "ms-markets", extras = ["portfolios"], specifier = ">=0.0.108" },
 ]
 
 [[package]]
@@ -496,7 +496,7 @@ wheels = [
 
 [[package]]
 name = "marketsanalytics"
-version = "0.1.3"
+version = "0.1.4"
 source = { editable = "." }
 dependencies = [
     { name = "fastapi" },
@@ -516,9 +516,9 @@ dev = [
 requires-dist = [
     { name = "fastapi", specifier = ">=0.110,<1" },
     { name = "mainsequence", specifier = ">=6.0.46,<7" },
-    { name = "ms-markets", extras = ["portfolios"], editable = "../mainsequencemarkets-fc293183-14af-4322-bd9d-5c0f91caecca" },
+    { name = "ms-markets", extras = ["portfolios"], specifier = ">=0.0.108" },
     { name = "uvicorn", specifier = ">=0.29,<1" },
-    { name = "valmer-connectors", editable = "../valmer-connectors-64338319-bd19-48db-bf14-945d8debb9be" },
+    { name = "valmer-connectors", git = "https://github.com/mainsequence-projects/valmer-connectors.git?rev=9f23c520afa6d428e6d58e8dc600a6c3c31c2ddd" },
 ]
 
 [package.metadata.requires-dev]
@@ -569,7 +569,7 @@ wheels = [
 [[package]]
 name = "ms-markets"
 version = "0.0.108"
-source = { editable = "../mainsequencemarkets-fc293183-14af-4322-bd9d-5c0f91caecca" }
+source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "alembic" },
     { name = "cachetools" },
@@ -586,6 +586,10 @@ dependencies = [
     { name = "sqlalchemy" },
     { name = "uvicorn" },
 ]
+sdist = { url = "https://files.pythonhosted.org/packages/60/f4/4647a1ae65d902f6be51b2abcd5721fc8447f0a37be84c08dc41089231c0/ms_markets-0.0.108.tar.gz", hash = "sha256:41c1b26ed4b48714fd0d582cf40adb7d06e95f1954554a743a9504fc91801edb", size = 2203032, upload-time = "2026-08-22T20:18:34.985Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/f7/e6/98319baaff2c8baf0eb01ed3e81cbdb72ec9bea29c1b5f65ebf07541aa34/ms_markets-0.0.108-py3-none-any.whl", hash = "sha256:47bc4c8cfed5696523558fd8ab882c37f3df98cd04c3b3af44108c0f049cb5a9", size = 641813, upload-time = "2026-08-22T20:18:33.213Z" },
+]
 
 [package.optional-dependencies]
 portfolios = [
@@ -593,55 +597,6 @@ portfolios = [
     { name = "pandas-market-calendars" },
     { name = "scikit-learn" },
     { name = "tqdm" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "alembic", specifier = ">=1.18.4" },
-    { name = "cachetools" },
-    { name = "fastapi", specifier = ">=0.136.3" },
-    { name = "fastapi", marker = "extra == 'dev'", specifier = ">=0.136.3" },
-    { name = "fastapi", marker = "extra == 'public-api'", specifier = ">=0.136.3" },
-    { name = "joblib", marker = "extra == 'portfolios'" },
-    { name = "mainsequence", specifier = "==6.0.37" },
-    { name = "matplotlib", marker = "extra == 'pricing'" },
-    { name = "mkdocs", marker = "extra == 'dev'", specifier = ">=1.6" },
-    { name = "mkdocs", marker = "extra == 'docs'", specifier = ">=1.6" },
-    { name = "mkdocs-autorefs", marker = "extra == 'dev'", specifier = ">=1.2" },
-    { name = "mkdocs-autorefs", marker = "extra == 'docs'", specifier = ">=1.2" },
-    { name = "mkdocs-material", marker = "extra == 'dev'", specifier = ">=9.5" },
-    { name = "mkdocs-material", marker = "extra == 'docs'", specifier = ">=9.5" },
-    { name = "mkdocs-mermaid2-plugin", marker = "extra == 'dev'", specifier = ">=1.1" },
-    { name = "mkdocs-mermaid2-plugin", marker = "extra == 'docs'", specifier = ">=1.1" },
-    { name = "mkdocstrings", extras = ["python"], marker = "extra == 'dev'", specifier = ">=0.26" },
-    { name = "mkdocstrings", extras = ["python"], marker = "extra == 'docs'", specifier = ">=0.26" },
-    { name = "numpy" },
-    { name = "pandas" },
-    { name = "pandas-market-calendars", marker = "extra == 'portfolios'", specifier = ">=5.4.0" },
-    { name = "pip", specifier = ">=26.1.1" },
-    { name = "psycopg2", specifier = ">=2.9.12" },
-    { name = "pydantic" },
-    { name = "pymdown-extensions", marker = "extra == 'dev'", specifier = ">=10.0" },
-    { name = "pymdown-extensions", marker = "extra == 'docs'", specifier = ">=10.0" },
-    { name = "pytest", marker = "extra == 'dev'", specifier = ">=8" },
-    { name = "pytz" },
-    { name = "quantlib", specifier = ">=1.42.1" },
-    { name = "quantlib", marker = "extra == 'pricing'" },
-    { name = "requests" },
-    { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.5" },
-    { name = "scikit-learn", marker = "extra == 'portfolios'" },
-    { name = "sqlalchemy" },
-    { name = "tqdm", marker = "extra == 'portfolios'" },
-    { name = "uvicorn", specifier = ">=0.48.0" },
-    { name = "uvicorn", marker = "extra == 'dev'", specifier = ">=0.48.0" },
-    { name = "uvicorn", marker = "extra == 'public-api'", specifier = ">=0.48.0" },
-]
-provides-extras = ["analytics", "dev", "docs", "portfolios", "public-api", "pricing", "pricing-analytics"]
-
-[package.metadata.requires-dev]
-dev = [
-    { name = "httpx", specifier = ">=0.28.1" },
-    { name = "jsonschema", specifier = ">=4.23" },
 ]
 
 [[package]]
@@ -1489,7 +1444,7 @@ wheels = [
 [[package]]
 name = "valmer-connectors"
 version = "0.1.24"
-source = { editable = "../valmer-connectors-64338319-bd19-48db-bf14-945d8debb9be" }
+source = { git = "https://github.com/mainsequence-projects/valmer-connectors.git?rev=9f23c520afa6d428e6d58e8dc600a6c3c31c2ddd#9f23c520afa6d428e6d58e8dc600a6c3c31c2ddd" }
 dependencies = [
     { name = "arch" },
     { name = "mainsequence" },
@@ -1503,24 +1458,6 @@ dependencies = [
     { name = "streamlit" },
     { name = "xlrd" },
 ]
-
-[package.metadata]
-requires-dist = [
-    { name = "arch", specifier = ">=8.0.0" },
-    { name = "mainsequence", specifier = "==6.0.27" },
-    { name = "ms-markets", specifier = "==0.0.104" },
-    { name = "pandas-market-calendars", specifier = ">=5.4.0" },
-    { name = "plotly", specifier = ">=6.8.0" },
-    { name = "pymssql", specifier = ">=2.3.13" },
-    { name = "quantlib", specifier = ">=1.42.1" },
-    { name = "ruff", specifier = ">=0.15.20" },
-    { name = "scipy", specifier = ">=1.17.1" },
-    { name = "streamlit", specifier = ">=1.58.0" },
-    { name = "xlrd", specifier = ">=2.0.2" },
-]
-
-[package.metadata.requires-dev]
-dev = [{ name = "pytest", specifier = ">=9.1.1" }]
 
 [[package]]
 name = "watchdog"

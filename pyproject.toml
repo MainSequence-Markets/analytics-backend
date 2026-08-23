@@ -4,12 +4,14 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "marketsanalytics"
-version = "0.1.0"
+version = "0.1.1"
 readme = "README.md"
-requires-python = ">=3.13"
+requires-python = ">=3.13,<3.14"
 dependencies = [
   "fastapi>=0.110,<1",
-  "mainsequence",
+  "mainsequence>=6.0.46,<7",
+  "ms-markets[portfolios]>=0.0.108",
+  "valmer-connectors",
   "uvicorn>=0.29,<1",
 ]
 
@@ -20,6 +22,7 @@ include = ["src*", "agent_release*", "api*",]
 [tool.ruff]
 line-length = 100                 # Max line length for Ruff/Black.
 target-version = "py313"          # Optimize checks/fixes for Python 3.13.
+src = ["src", "agent_release", "api"]
 extend-exclude = [                # Extra paths to ignore.
   "build", "dist", ".venv", ".tox", ".mypy_cache", ".ruff_cache"
 ]
@@ -67,5 +70,19 @@ ignore = ["E203", "E501"]
 [tool.ruff.lint.isort]
 # Treat these as your own packages so they sort as "first-party".
 known-first-party = ["agent_release", "api", "mainsequence", "src"]
-# (If you use a src/ layout, also set: src-paths = ["src"])
-src-paths = ["src", "agent_release", "api"]
+
+[tool.uv.sources]
+ms-markets = { path = "../mainsequencemarkets-fc293183-14af-4322-bd9d-5c0f91caecca", editable = true }
+valmer-connectors = { path = "../valmer-connectors-64338319-bd19-48db-bf14-945d8debb9be", editable = true }
+
+[dependency-groups]
+dev = [
+    "httpx2>=2.7.0",
+    "pytest>=9.1.1",
+]
+
+[tool.uv]
+override-dependencies = [
+  "mainsequence>=6.0.46,<7",
+  "ms-markets[portfolios]>=0.0.108",
+]

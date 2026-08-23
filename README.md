@@ -1,31 +1,34 @@
-# marketsanalytics
+# Markets Analytics
 
+FastAPI backend for Portfolio Analytics, Fixed Income Analytics, Single Security, and Index
+Studio. Weekly fund extraction and update-state APIs are owned by the separate
+`mexicofundcompetition` project.
 
+## Documentation
 
-## Quickstart
+- [Analytics API Maintenance Guide](docs/api/analytics_api.md)
 
-
+## Setup
 
 ```bash
-# from the repo root
-pip install -e .
-# or, if uv is available:
-uv pip install -e .
+uv sync
 ```
 
-The scaffold intentionally does not generate `requirements.txt` or `uv.lock`.
-Dependency policy belongs to the project and can be added explicitly when needed.
+The project uses the adjacent local ms-markets and Valmer connector checkouts recorded in
+`pyproject.toml`. It supports Python 3.13.
 
-## FastAPI application
+## Run
 
-The starter API is [api/app/main.py](api/app/main.py). Its location is part of
-the Main Sequence discovery contract: deployable FastAPI applications use
-`api/<name>/main.py` from the Project root. Keep the application under `api/` so
-Project resource discovery can find it and associate it with the pushed Git
-commit used by the Project image.
-
-Run the starter locally from the Project root:
+Use the VS Code configuration **FastAPI: Markets Analytics (2030)** or run:
 
 ```bash
-uvicorn api.app.main:app --host 127.0.0.1 --port 8001
+.venv/bin/python -m uvicorn api.app.main:app \
+  --host 127.0.0.1 --port 2030 --reload --reload-dir api --reload-dir src
+```
+
+## Verify
+
+```bash
+.venv/bin/ruff check --select F,I api src/marketsanalytics tests
+.venv/bin/pytest -q
 ```

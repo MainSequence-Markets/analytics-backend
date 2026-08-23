@@ -2,6 +2,30 @@
   "version": "0.0.1",
   "configurations": [
     {
+      "name": "FastAPI: Markets Analytics (2030)",
+      "type": "python",
+      "request": "launch",
+      "module": "uvicorn",
+      "args": [
+        "api.app.main:app",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "2030",
+        "--reload",
+        "--reload-dir",
+        "${workspaceFolder}/api",
+        "--reload-dir",
+        "${workspaceFolder}/src"
+      ],
+      "console": "integratedTerminal",
+      "envFile": "${workspaceFolder}/.env",
+      "env": {
+        "PYTHONPATH": "${workspaceFolder}"
+      },
+      "justMyCode": false
+    },
+    {
       "name": "Example Dashboard",
       "type": "python",
       "request": "launch",

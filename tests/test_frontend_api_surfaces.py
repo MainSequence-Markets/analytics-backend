@@ -482,10 +482,14 @@ def test_single_security_propagates_selected_market_data_set_to_valuation(monkey
         "validate_market_data_set_key",
         lambda value: str(value),
     )
+    def build_inputs(_source_frame, *, as_of):
+        captured["quote_as_of"] = as_of
+        return bundle
+
     monkeypatch.setattr(
         single_security_service.valuation_service,
         "build_valuation_inputs",
-        lambda _source_frame: bundle,
+        build_inputs,
     )
 
     def build_position(_bundle, *, market_data_set):
@@ -517,7 +521,10 @@ def test_single_security_propagates_selected_market_data_set_to_valuation(monkey
         market_data_set="risk_manager",
     )
 
-    assert captured == {"market_data_set": "risk_manager"}
+    assert captured == {
+        "market_data_set": "risk_manager",
+        "quote_as_of": dt.datetime(2026, 7, 18, 23, 59, 59, 999999, tzinfo=dt.UTC),
+    }
 
 
 def test_single_security_prices_with_shared_role_aware_curve_context(monkeypatch) -> None:
@@ -546,7 +553,7 @@ def test_single_security_prices_with_shared_role_aware_curve_context(monkeypatch
     monkeypatch.setattr(
         single_security_service.valuation_service,
         "build_valuation_inputs",
-        lambda _source_frame: bundle,
+        lambda _source_frame, **_kwargs: bundle,
     )
     monkeypatch.setattr(
         single_security_service.valuation_service,

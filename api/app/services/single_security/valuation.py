@@ -43,6 +43,11 @@ def run_single_security_analysis(
         dt.time.min,
         tzinfo=dt.UTC,
     )
+    quote_as_of = dt.datetime.combine(
+        valuation_date,
+        dt.time.max,
+        tzinfo=dt.UTC,
+    )
     errors: list[dict[str, Any]] = []
     source_frame, source_errors = position_sources.single_asset_position_source(
         asset_identifier=identifier,
@@ -68,7 +73,7 @@ def run_single_security_analysis(
     }
 
     market_data_set_key = curve_controller.validate_market_data_set_key(market_data_set)
-    bundle = valuation_service.build_valuation_inputs(source_frame)
+    bundle = valuation_service.build_valuation_inputs(source_frame, as_of=quote_as_of)
     errors.extend(bundle.errors)
     raw_inputs = bundle.input_frame
     outputs["valuation_inputs"] = raw_inputs.drop(columns=["asset", "instrument"], errors="ignore")

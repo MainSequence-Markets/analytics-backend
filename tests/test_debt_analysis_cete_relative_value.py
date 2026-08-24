@@ -79,6 +79,32 @@ def test_cete_rv_uses_observed_yield_minus_exact_maturity_fttiie_fair_yield() ->
     assert summary["largest_rich_identifier"] == "BI_RICH"
 
 
+def test_cete_rv_discount_factor_visuals_respect_sdk_decimal_limit() -> None:
+    valuation_date = dt.date(2026, 7, 18)
+    analysis = build_cete_relative_value(
+        pd.DataFrame([_cete("BI", valuation_date, 91, source_yield=8.25)]),
+        pd.DataFrame(
+            [_curve_point(valuation_date, 91, discount_factor=0.98, fair_yield=0.08)]
+        ),
+        valuation_date=valuation_date,
+        curve_identifier="VALMER_TIIE_OVERNIGHT",
+    )
+
+    curve_payload = cete_rv_service._curve_nodes_frame(
+        analysis,
+        source_context={},
+    ).model_dump(mode="json", by_alias=True)
+    results_payload = cete_rv_service._cete_relative_value_frame(
+        analysis,
+        source_context={},
+    ).model_dump(mode="json", by_alias=True)
+
+    curve_visuals = curve_payload["meta"]["tableVisuals"]["columns"]
+    result_visuals = results_payload["meta"]["tableVisuals"]["columns"]
+    assert curve_visuals["discount_factor"]["decimals"] == 6
+    assert result_visuals["fttiie_discount_factor"]["decimals"] == 6
+
+
 def test_cete_rv_does_not_use_dirty_price_to_derive_a_second_zero_curve() -> None:
     valuation_date = dt.date(2026, 7, 18)
     point = _curve_point(

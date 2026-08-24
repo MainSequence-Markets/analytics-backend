@@ -51,6 +51,7 @@ from api.app.services.fixed_income_analytics.mexico_us_spread import (
 from api.app.services.fixed_income_analytics.tiie_m_bond_relative_value import (
     tiie_m_bond_relative_value,
 )
+from src.marketsanalytics.fixed_income.daily_movers import DailyMoversDataError
 
 router = APIRouter(
     prefix="/workspace/fixed-income-analytics",
@@ -264,11 +265,14 @@ async def fixed_income_analytics_daily_movers(
 
 def _daily_movers(request: DailyMoversRequest) -> TabularFrameResponse:
     _require_core_runtime()
-    return daily_movers.daily_movers_frame(
-        top_n=request.top_n,
-        group_uids=request.group_uids if request.scope == "portfolio_universe" else None,
-        portfolio_uids=request.portfolio_uids if request.scope == "portfolio_universe" else None,
-    )
+    try:
+        return daily_movers.daily_movers_frame(
+            top_n=request.top_n,
+            group_uids=request.group_uids if request.scope == "portfolio_universe" else None,
+            portfolio_uids=request.portfolio_uids if request.scope == "portfolio_universe" else None,
+        )
+    except DailyMoversDataError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 def _bond_filters(

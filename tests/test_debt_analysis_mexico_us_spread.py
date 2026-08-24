@@ -143,7 +143,7 @@ def test_reference_rate_read_is_bounded_by_dates_identifiers_and_columns(monkeyp
         def get_df_between_dates(self, **kwargs):
             calls.append(kwargs)
             return pd.DataFrame(
-                [{"value": 0.04, "unit": "decimal"}],
+                [{"value": 0.04}],
                 index=pd.MultiIndex.from_tuples(
                     [(pd.Timestamp("2026-07-16", tz="UTC"), "US_TREASURY_CMT_2Y")],
                     names=["time_index", "index_identifier"],
@@ -183,15 +183,9 @@ def test_reference_rate_read_is_bounded_by_dates_identifiers_and_columns(monkeyp
             "dimension_filters": {
                 "index_identifier": list(mexico_us_service.REFERENCE_RATE_IDENTIFIERS)
             },
-            "columns": ["time_index", "index_identifier", "value", "unit"],
+            "columns": ["time_index", "index_identifier", "value"],
         }
     ]
-
-
-def test_reference_rate_read_normalizes_canonical_rate_units() -> None:
-    assert mexico_us_service._canonical_rate_decimal(0.04, unit="decimal") == 0.04
-    assert mexico_us_service._canonical_rate_decimal(4.0, unit="percent") == 0.04
-    assert mexico_us_service._canonical_rate_decimal(400.0, unit="basis_points") == 0.04
 
 
 def _candidates(valuation_date: dt.date) -> pd.DataFrame:

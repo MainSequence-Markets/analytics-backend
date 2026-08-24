@@ -25,6 +25,7 @@ from api.app.transport.tabular import (
     dataframe_to_tabular_frame,  # noqa: E402
 )
 from src.marketsanalytics.fixed_income.daily_movers import (  # noqa: E402
+    DailyMoversDataError,
     build_daily_movers,
 )
 
@@ -133,6 +134,34 @@ def test_daily_movers_route_rejects_unsupported_depth() -> None:
             json={"provider": "valmer", "top_n": 12},
         )
     assert response.status_code == 422
+
+
+def test_daily_movers_route_maps_insufficient_history_to_422(monkeypatch) -> None:
+    monkeypatch.setattr(
+        fixed_income_router,
+        "require_core_markets_runtime",
+        lambda **_: None,
+    )
+
+    def insufficient_history(**_kwargs):
+        raise DailyMoversDataError(
+            "Daily Movers requires at least two distinct Valmer observation dates."
+        )
+
+    monkeypatch.setattr(daily_movers, "daily_movers_frame", insufficient_history)
+    test_app = FastAPI()
+    test_app.include_router(fixed_income_router.router)
+
+    with TestClient(test_app) as client:
+        response = client.post(
+            "/workspace/fixed-income-analytics/daily-movers",
+            json={"provider": "valmer", "top_n": 10},
+        )
+
+    assert response.status_code == 422
+    assert response.json() == {
+        "detail": "Daily Movers requires at least two distinct Valmer observation dates."
+    }
 
 
 def test_main_openapi_includes_daily_movers() -> None:

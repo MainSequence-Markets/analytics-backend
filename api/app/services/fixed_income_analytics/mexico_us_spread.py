@@ -142,7 +142,7 @@ def _reference_rate_history(
         start_date=start_time,
         end_date=end_time,
         dimension_filters={"index_identifier": list(REFERENCE_RATE_IDENTIFIERS)},
-        columns=["time_index", "index_identifier", "value", "unit"],
+        columns=["time_index", "index_identifier", "value"],
     )
     if frame.empty:
         return pd.DataFrame(columns=["time_index", "index_identifier", "rate"])
@@ -151,24 +151,11 @@ def _reference_rate_history(
     ]
     if index_columns:
         frame = frame.reset_index(level=index_columns)
-    normalized = frame.loc[:, ["time_index", "index_identifier", "value", "unit"]].copy()
-    normalized["rate"] = normalized.apply(
-        lambda row: _canonical_rate_decimal(row["value"], unit=row["unit"]),
-        axis=1,
-    )
+    normalized = frame.loc[:, ["time_index", "index_identifier", "value"]].copy()
+    # Canonical Index storage publishes interest rates as decimal values. Source-unit
+    # provenance belongs to metadata_json and is not part of the storage schema.
+    normalized["rate"] = pd.to_numeric(normalized["value"], errors="raise")
     return normalized.loc[:, ["time_index", "index_identifier", "rate"]].reset_index(drop=True)
-
-
-def _canonical_rate_decimal(value: object, *, unit: object) -> float:
-    numeric = float(value)
-    normalized_unit = str(unit).strip().lower()
-    factors = {"decimal": 1.0, "percent": 0.01, "basis_points": 0.0001}
-    try:
-        return numeric * factors[normalized_unit]
-    except KeyError as exc:
-        raise ValueError(
-            f"Reference-rate Index value has unsupported rate unit {normalized_unit!r}."
-        ) from exc
 
 
 def _requested_end(value: dt.date | None) -> dt.datetime:

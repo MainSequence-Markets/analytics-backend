@@ -21,6 +21,7 @@ from command_center.contracts import (
 
 FieldSpec = Mapping[str, Any] | TabularFrameFieldResponse
 VisualSpec = Mapping[str, Any]
+MAX_TABLE_VISUAL_DECIMALS = 6
 
 
 def dataframe_to_tabular_frame(
@@ -137,15 +138,25 @@ def hidden() -> dict[str, Any]:
 
 
 def percent(decimals: int = 4) -> dict[str, Any]:
-    return {"format": "percent", "decimals": decimals}
+    return {"format": "percent", "decimals": _visual_decimals(decimals)}
 
 
 def number(decimals: int = 4) -> dict[str, Any]:
-    return {"format": "number", "decimals": decimals}
+    return {"format": "number", "decimals": _visual_decimals(decimals)}
 
 
 def currency(decimals: int = 2) -> dict[str, Any]:
-    return {"format": "currency", "decimals": decimals}
+    return {"format": "currency", "decimals": _visual_decimals(decimals)}
+
+
+def _visual_decimals(decimals: int) -> int:
+    if not isinstance(decimals, int) or isinstance(decimals, bool):
+        raise TypeError("Table visual decimals must be an integer.")
+    if not 0 <= decimals <= MAX_TABLE_VISUAL_DECIMALS:
+        raise ValueError(
+            f"Table visual decimals must be between 0 and {MAX_TABLE_VISUAL_DECIMALS}."
+        )
+    return decimals
 
 
 def datetime_visual() -> dict[str, Any]:

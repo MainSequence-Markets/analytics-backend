@@ -469,7 +469,7 @@ def _curve_nodes_frame(
         ],
         visual_specs={
             "years_to_maturity": number(3),
-            "discount_factor": number(8),
+            "discount_factor": number(6),
             "fttiie_fair_yield_decimal": number(6),
             "fttiie_fair_yield_percent": number(4),
             "plot_value": number(6),
@@ -523,7 +523,7 @@ def _cete_relative_value_frame(
             "yield_decimal": number(6),
             "cete_yield_percent": number(4),
             "cete_yield_decimal": number(6),
-            "fttiie_discount_factor": number(8),
+            "fttiie_discount_factor": number(6),
             "fttiie_fair_yield_percent": number(4),
             "fttiie_fair_yield_decimal": number(6),
             "rv_bp": number(2),

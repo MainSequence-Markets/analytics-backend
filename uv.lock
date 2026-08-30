@@ -9,8 +9,8 @@ resolution-markers = [
 
 [manifest]
 overrides = [
-    { name = "mainsequence", specifier = ">=6.0.46,<7" },
-    { name = "ms-markets", extras = ["portfolios"], specifier = ">=0.0.108" },
+    { name = "mainsequence", specifier = ">=8.0.4,<9" },
+    { name = "ms-markets", extras = ["portfolios"], specifier = "==0.0.114" },
 ]
 
 [[package]]
@@ -439,7 +439,7 @@ wheels = [
 
 [[package]]
 name = "mainsequence"
-version = "6.0.46"
+version = "8.0.4"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "alembic" },
@@ -465,9 +465,9 @@ dependencies = [
     { name = "typer" },
     { name = "urllib3" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/4d/73/e46df37458b42f8296df4f45a5dfcd143819f2a46b97796c22c761ef299f/mainsequence-6.0.46.tar.gz", hash = "sha256:f8eb410be27ffcce3c20eafb7ffab1407d618dabccfaefd80dde56a07526527e", size = 516330, upload-time = "2026-08-23T17:00:29.217Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/12/e4/17f0f1dfc032b472d17b5e012938531732528e23071fc9022b2db7631856/mainsequence-8.0.4.tar.gz", hash = "sha256:fc630eaf1febd27a8da3b9d8b7c9b590a756f2fd629d86c50049c54778bad90a", size = 539211, upload-time = "2026-08-29T15:35:35.112Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/5f/50/61d9c8e86a80b82176d861287805cf5c690583331ae4c7f12cd77527e38c/mainsequence-6.0.46-py3-none-any.whl", hash = "sha256:e62eb08dc333310d89040a0a12abd5af8c8afbfb4e5cf247f6b9fdf10ff49f6f", size = 402550, upload-time = "2026-08-23T17:00:27.356Z" },
+    { url = "https://files.pythonhosted.org/packages/9a/1e/1b15c3cf8029655f81d35202f076d44ac6c179d550f6d4d1b1ca59093ca8/mainsequence-8.0.4-py3-none-any.whl", hash = "sha256:66102c7e05ec0d20458186c3db3f730f436e2b1a97cca846345151b60e7edeb2", size = 414929, upload-time = "2026-08-29T15:35:32.951Z" },
 ]
 
 [[package]]
@@ -496,7 +496,7 @@ wheels = [
 
 [[package]]
 name = "marketsanalytics"
-version = "0.1.6"
+version = "0.1.7"
 source = { editable = "." }
 dependencies = [
     { name = "fastapi" },
@@ -515,10 +515,10 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "fastapi", specifier = ">=0.110,<1" },
-    { name = "mainsequence", specifier = ">=6.0.46,<7" },
-    { name = "ms-markets", extras = ["portfolios"], specifier = ">=0.0.108" },
+    { name = "mainsequence", specifier = ">=8.0.4,<9" },
+    { name = "ms-markets", extras = ["portfolios"], specifier = "==0.0.114" },
     { name = "uvicorn", specifier = ">=0.29,<1" },
-    { name = "valmer-connectors", git = "https://github.com/mainsequence-projects/valmer-connectors.git?rev=9f23c520afa6d428e6d58e8dc600a6c3c31c2ddd" },
+    { name = "valmer-connectors", git = "https://github.com/mainsequence-projects/valmer-connectors.git?rev=237a16b60e53c326710dfe4b7d285d3c2025ca47" },
 ]
 
 [package.metadata.requires-dev]
@@ -568,7 +568,7 @@ wheels = [
 
 [[package]]
 name = "ms-markets"
-version = "0.0.108"
+version = "0.0.114"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "alembic" },
@@ -586,9 +586,9 @@ dependencies = [
     { name = "sqlalchemy" },
     { name = "uvicorn" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/60/f4/4647a1ae65d902f6be51b2abcd5721fc8447f0a37be84c08dc41089231c0/ms_markets-0.0.108.tar.gz", hash = "sha256:41c1b26ed4b48714fd0d582cf40adb7d06e95f1954554a743a9504fc91801edb", size = 2203032, upload-time = "2026-08-22T20:18:34.985Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/9d/3c/f9a793edc5509ec4fd561e1a15f6ea8db272ecefc9c64cd39e5ca97d0f37/ms_markets-0.0.114.tar.gz", hash = "sha256:53b7860659ea558aea76e7577fbd79935920d7a50b5613d00306689be44312bc", size = 2204989, upload-time = "2026-08-28T12:17:36.393Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/f7/e6/98319baaff2c8baf0eb01ed3e81cbdb72ec9bea29c1b5f65ebf07541aa34/ms_markets-0.0.108-py3-none-any.whl", hash = "sha256:47bc4c8cfed5696523558fd8ab882c37f3df98cd04c3b3af44108c0f049cb5a9", size = 641813, upload-time = "2026-08-22T20:18:33.213Z" },
+    { url = "https://files.pythonhosted.org/packages/1b/57/cfbf8016fcb680546695ca8ed4123e0f67411d5c27a1eee8baeee960e89c/ms_markets-0.0.114-py3-none-any.whl", hash = "sha256:e6404bfae0b725a2d9be88aa63fd95afc8f7e0556b99ddfa3d0b7709e0129d5d", size = 642432, upload-time = "2026-08-28T12:17:34.568Z" },
 ]
 
 [package.optional-dependencies]
@@ -1443,8 +1443,8 @@ wheels = [
 
 [[package]]
 name = "valmer-connectors"
-version = "0.1.24"
-source = { git = "https://github.com/mainsequence-projects/valmer-connectors.git?rev=9f23c520afa6d428e6d58e8dc600a6c3c31c2ddd#9f23c520afa6d428e6d58e8dc600a6c3c31c2ddd" }
+version = "0.1.25"
+source = { git = "https://github.com/mainsequence-projects/valmer-connectors.git?rev=237a16b60e53c326710dfe4b7d285d3c2025ca47#237a16b60e53c326710dfe4b7d285d3c2025ca47" }
 dependencies = [
     { name = "arch" },
     { name = "mainsequence" },

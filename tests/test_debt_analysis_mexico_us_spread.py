@@ -139,7 +139,7 @@ def test_mexico_us_openapi_operation_is_registered() -> None:
 def test_reference_rate_read_is_bounded_by_dates_identifiers_and_columns(monkeypatch) -> None:
     calls: list[dict[str, object]] = []
 
-    class DataNode:
+    class TableRef:
         def get_df_between_dates(self, **kwargs):
             calls.append(kwargs)
             return pd.DataFrame(
@@ -157,9 +157,9 @@ def test_reference_rate_read_is_bounded_by_dates_identifiers_and_columns(monkeyp
         lambda: meta_table,
     )
     monkeypatch.setattr(
-        mexico_us_service.APIDataNode,
-        "build_from_meta_table",
-        lambda value: DataNode() if value is meta_table else None,
+        mexico_us_service.TimeIndexTableRef,
+        "from_meta_table",
+        lambda value: TableRef() if value is meta_table else None,
     )
     start = dt.datetime(2026, 7, 1, tzinfo=dt.UTC)
     end = dt.datetime(2026, 7, 17, tzinfo=dt.UTC)

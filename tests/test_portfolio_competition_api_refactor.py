@@ -3576,11 +3576,11 @@ def test_discount_curve_reader_reuses_runtime_attached_storage(monkeypatch):
     from msm_pricing.data_nodes.curves.storage import DiscountCurvesStorage
     from msm_pricing.settings import PRICING_CONCEPT_DISCOUNT_CURVES
 
-    from mainsequence.meta_tables import APIDataNode
+    from mainsequence.meta_tables import TimeIndexTableRef
 
     storage_uid = uuid.uuid4()
     attached_meta_table = object()
-    attached_data_node = object()
+    attached_table_ref = object()
     build_calls = []
     monkeypatch.setattr(
         DiscountCurvesStorage,
@@ -3593,13 +3593,13 @@ def test_discount_curve_reader_reuses_runtime_attached_storage(monkeypatch):
         classmethod(lambda cls: str(storage_uid)),
     )
     monkeypatch.setattr(
-        APIDataNode,
-        "build_from_meta_table",
-        classmethod(lambda cls, meta_table: build_calls.append(meta_table) or attached_data_node),
+        TimeIndexTableRef,
+        "from_meta_table",
+        classmethod(lambda cls, meta_table: build_calls.append(meta_table) or attached_table_ref),
     )
     monkeypatch.setattr(
-        APIDataNode,
-        "build_from_table_uid",
+        TimeIndexTableRef,
+        "from_uid",
         classmethod(
             lambda cls, uid: (_ for _ in ()).throw(
                 AssertionError("attached storage must not trigger a MetaTable catalog lookup")
@@ -3612,7 +3612,7 @@ def test_discount_curve_reader_reuses_runtime_attached_storage(monkeypatch):
     )
 
     assert build_calls == [attached_meta_table]
-    assert interface._data_node_for_concept(PRICING_CONCEPT_DISCOUNT_CURVES) is attached_data_node
+    assert interface._data_node_for_concept(PRICING_CONCEPT_DISCOUNT_CURVES) is attached_table_ref
 
 
 def test_curve_scenario_context_reads_observations_from_attached_storage(monkeypatch):
@@ -3672,7 +3672,7 @@ def test_latest_discount_curve_observations_read_exact_dates_concurrently():
         def get_last_update_for_identity(self, identifier):
             return latest_dates.get(identifier)
 
-    class DataNode:
+    class TableRef:
         def get_update_statistics(self):
             calls.append(("statistics", None))
             return Statistics()
@@ -3693,7 +3693,7 @@ def test_latest_discount_curve_observations_read_exact_dates_concurrently():
     class Interface:
         def _data_node_for_concept(self, concept_key):
             calls.append(("data_node", concept_key))
-            return DataNode()
+            return TableRef()
 
         @staticmethod
         def _discount_curve_observation_from_row(*, row, curve_name):

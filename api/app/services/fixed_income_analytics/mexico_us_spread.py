@@ -25,7 +25,7 @@ from api.app.transport.tabular import (
     field,
     number,
 )
-from mainsequence.meta_tables import APIDataNode
+from mainsequence.meta_tables import TimeIndexTableRef
 from src.marketsanalytics.fixed_income.m_bond_spreads import select_m_bond_benchmarks
 from src.marketsanalytics.fixed_income.mexico_us_spread import (
     BANXICO_POLICY_IDENTIFIER,
@@ -138,7 +138,7 @@ def _reference_rate_history(
         raise RuntimeError(
             "Reference-rate storage is not bound; attach the core markets runtime first."
         )
-    frame = APIDataNode.build_from_meta_table(meta_table).get_df_between_dates(
+    frame = TimeIndexTableRef.from_meta_table(meta_table).get_df_between_dates(
         start_date=start_time,
         end_date=end_time,
         dimension_filters={"index_identifier": list(REFERENCE_RATE_IDENTIFIERS)},

@@ -317,7 +317,7 @@ class _CurveScenarioPricingValuationContext(PricingValuationContext):
     def _prepare_curve_observations(self, curve_uids: set[uuid.UUID]) -> None:
         """Hydrate curves through the runtime-attached time-index storage contract.
 
-        ``MSDataInterface`` normally rebuilds an ``APIDataNode`` from the catalog UID. That
+        ``MSDataInterface`` normally rebuilds a ``TimeIndexTableRef`` from the catalog UID. That
         reconstruction only retains the base MetaTable contract, while the optimized discount
         curve query requires the already-attached ``TimeIndexMetaTable``. Shock Studio owns a shared
         runtime, so reuse its attached storage rather than performing another catalog lookup.

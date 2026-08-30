@@ -17,7 +17,7 @@ def discount_curve_data_interface(source_binding: Any) -> Any:
     from msm_pricing.data_nodes.curves.storage import DiscountCurvesStorage
     from msm_pricing.settings import PRICING_CONCEPT_DISCOUNT_CURVES
 
-    from mainsequence.meta_tables import APIDataNode
+    from mainsequence.meta_tables import TimeIndexTableRef
 
     configuration = {
         "data_node_uids": {
@@ -29,12 +29,12 @@ def discount_curve_data_interface(source_binding: Any) -> Any:
     if attached_meta_table is None or str(attached_uid or "") != str(source_binding.data_node_uid):
         return MSDataInterface(market_data_configuration=configuration)
 
-    attached_data_node = APIDataNode.build_from_meta_table(attached_meta_table)
+    attached_table_ref = TimeIndexTableRef.from_meta_table(attached_meta_table)
 
     class AttachedDiscountCurveDataInterface(MSDataInterface):
         def _data_node_for_concept(self, concept_key: str, *, market_data_set=None):
             if concept_key == PRICING_CONCEPT_DISCOUNT_CURVES:
-                return attached_data_node
+                return attached_table_ref
             return super()._data_node_for_concept(concept_key, market_data_set=market_data_set)
 
     return AttachedDiscountCurveDataInterface(market_data_configuration=configuration)

@@ -83,7 +83,7 @@ jsonschema-specifications==2025.9.1
     # via jsonschema
 korean-lunar-calendar==0.4.0
     # via exchange-calendars
-mainsequence==6.0.46
+mainsequence==8.0.4
     # via
     #   marketsanalytics
     #   ms-markets
@@ -98,7 +98,7 @@ markupsafe==3.0.3
     #   mako
 mdurl==0.1.2
     # via markdown-it-py
-ms-markets==0.0.108
+ms-markets==0.0.114
     # via
     #   marketsanalytics
     #   valmer-connectors
@@ -313,7 +313,7 @@ uvicorn==0.52.4
     #   marketsanalytics
     #   ms-markets
     #   streamlit
-valmer-connectors @ git+https://github.com/mainsequence-projects/valmer-connectors.git@9f23c520afa6d428e6d58e8dc600a6c3c31c2ddd
+valmer-connectors @ git+https://github.com/mainsequence-projects/valmer-connectors.git@237a16b60e53c326710dfe4b7d285d3c2025ca47
     # via marketsanalytics
 watchdog==6.0.0 ; sys_platform != 'darwin'
     # via streamlit

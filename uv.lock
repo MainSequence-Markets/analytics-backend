@@ -496,7 +496,7 @@ wheels = [
 
 [[package]]
 name = "marketsanalytics"
-version = "0.1.8"
+version = "0.1.9"
 source = { editable = "." }
 dependencies = [
     { name = "fastapi" },
@@ -1459,7 +1459,7 @@ dependencies = [
     { name = "xlrd" },
 ]
 wheels = [
-    { filename = "valmer_connectors-0.1.25-py3-none-any.whl", hash = "sha256:0c19f0b7f4dc0c6ed50a6a795a9454cd92443ed938b8c2c24dddc244825c1354" },
+    { filename = "valmer_connectors-0.1.25-py3-none-any.whl", hash = "sha256:db5a3ecd2597534d446ad731b71a97a7e4ba98561ea88daf9a5f3256c3b9edb0" },
 ]
 
 [package.metadata]

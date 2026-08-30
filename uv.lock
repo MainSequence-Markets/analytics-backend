@@ -10,7 +10,7 @@ resolution-markers = [
 [manifest]
 overrides = [
     { name = "mainsequence", specifier = ">=8.0.4,<9" },
-    { name = "ms-markets", extras = ["portfolios"], specifier = "==0.0.114" },
+    { name = "ms-markets", extras = ["portfolios"], specifier = ">=1.0.2,<2" },
 ]
 
 [[package]]
@@ -496,7 +496,7 @@ wheels = [
 
 [[package]]
 name = "marketsanalytics"
-version = "0.1.7"
+version = "0.1.8"
 source = { editable = "." }
 dependencies = [
     { name = "fastapi" },
@@ -516,9 +516,9 @@ dev = [
 requires-dist = [
     { name = "fastapi", specifier = ">=0.110,<1" },
     { name = "mainsequence", specifier = ">=8.0.4,<9" },
-    { name = "ms-markets", extras = ["portfolios"], specifier = "==0.0.114" },
+    { name = "ms-markets", extras = ["portfolios"], specifier = ">=1.0.2,<2" },
     { name = "uvicorn", specifier = ">=0.29,<1" },
-    { name = "valmer-connectors", git = "https://github.com/mainsequence-projects/valmer-connectors.git?rev=237a16b60e53c326710dfe4b7d285d3c2025ca47" },
+    { name = "valmer-connectors", path = "vendor/valmer_connectors-0.1.25-py3-none-any.whl" },
 ]
 
 [package.metadata.requires-dev]
@@ -568,7 +568,7 @@ wheels = [
 
 [[package]]
 name = "ms-markets"
-version = "0.0.114"
+version = "1.0.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "alembic" },
@@ -586,9 +586,9 @@ dependencies = [
     { name = "sqlalchemy" },
     { name = "uvicorn" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/9d/3c/f9a793edc5509ec4fd561e1a15f6ea8db272ecefc9c64cd39e5ca97d0f37/ms_markets-0.0.114.tar.gz", hash = "sha256:53b7860659ea558aea76e7577fbd79935920d7a50b5613d00306689be44312bc", size = 2204989, upload-time = "2026-08-28T12:17:36.393Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/c6/9c/311e48ce795dd1067b290eaa8bb98f697b134106aa43f1cc947092508579/ms_markets-1.0.2.tar.gz", hash = "sha256:ce96f012c65293f6357c2d44535f40efaef233ed052b9eec65789e288b4c29a6", size = 2206190, upload-time = "2026-08-30T07:10:41.524Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/1b/57/cfbf8016fcb680546695ca8ed4123e0f67411d5c27a1eee8baeee960e89c/ms_markets-0.0.114-py3-none-any.whl", hash = "sha256:e6404bfae0b725a2d9be88aa63fd95afc8f7e0556b99ddfa3d0b7709e0129d5d", size = 642432, upload-time = "2026-08-28T12:17:34.568Z" },
+    { url = "https://files.pythonhosted.org/packages/80/08/a55980c8630f63f4f68f256d71a674b03f1eb1cab45c5c2e1f9e1a55ad65/ms_markets-1.0.2-py3-none-any.whl", hash = "sha256:10b04eff827988aa9cfec357d47fbe432ea38b6fdc638a260926387d322887b6", size = 642506, upload-time = "2026-08-30T07:10:39.766Z" },
 ]
 
 [package.optional-dependencies]
@@ -1444,7 +1444,7 @@ wheels = [
 [[package]]
 name = "valmer-connectors"
 version = "0.1.25"
-source = { git = "https://github.com/mainsequence-projects/valmer-connectors.git?rev=237a16b60e53c326710dfe4b7d285d3c2025ca47#237a16b60e53c326710dfe4b7d285d3c2025ca47" }
+source = { path = "vendor/valmer_connectors-0.1.25-py3-none-any.whl" }
 dependencies = [
     { name = "arch" },
     { name = "mainsequence" },
@@ -1457,6 +1457,24 @@ dependencies = [
     { name = "scipy" },
     { name = "streamlit" },
     { name = "xlrd" },
+]
+wheels = [
+    { filename = "valmer_connectors-0.1.25-py3-none-any.whl", hash = "sha256:0c19f0b7f4dc0c6ed50a6a795a9454cd92443ed938b8c2c24dddc244825c1354" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "arch", specifier = ">=8.0.0" },
+    { name = "mainsequence" },
+    { name = "ms-markets", specifier = ">=1.0.2,<2" },
+    { name = "pandas-market-calendars", specifier = ">=5.4.0" },
+    { name = "plotly", specifier = ">=6.8.0" },
+    { name = "pymssql", specifier = ">=2.3.13" },
+    { name = "quantlib", specifier = ">=1.42.1" },
+    { name = "ruff", specifier = ">=0.15.20" },
+    { name = "scipy", specifier = ">=1.17.1" },
+    { name = "streamlit", specifier = ">=1.58.0" },
+    { name = "xlrd", specifier = ">=2.0.2" },
 ]
 
 [[package]]

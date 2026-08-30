@@ -4,14 +4,14 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "marketsanalytics"
-version = "0.1.7"
+version = "0.1.8"
 readme = "README.md"
 requires-python = ">=3.13,<3.14"
 dependencies = [
   "fastapi>=0.110,<1",
   "mainsequence>=8.0.4,<9",
-  "ms-markets[portfolios]==0.0.114",
-  "valmer-connectors @ git+https://github.com/mainsequence-projects/valmer-connectors.git@237a16b60e53c326710dfe4b7d285d3c2025ca47",
+  "ms-markets[portfolios]>=1.0.2,<2",
+  "valmer-connectors>=0.1.25",
   "uvicorn>=0.29,<1",
 ]
 
@@ -80,5 +80,8 @@ dev = [
 [tool.uv]
 override-dependencies = [
   "mainsequence>=8.0.4,<9",
-  "ms-markets[portfolios]==0.0.114",
+  "ms-markets[portfolios]>=1.0.2,<2",
 ]
+
+[tool.uv.sources]
+valmer-connectors = { path = "vendor/valmer_connectors-0.1.25-py3-none-any.whl" }

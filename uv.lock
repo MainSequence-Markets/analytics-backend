@@ -439,7 +439,7 @@ wheels = [
 
 [[package]]
 name = "mainsequence"
-version = "8.0.4"
+version = "8.1.8"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "alembic" },
@@ -465,9 +465,9 @@ dependencies = [
     { name = "typer" },
     { name = "urllib3" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/12/e4/17f0f1dfc032b472d17b5e012938531732528e23071fc9022b2db7631856/mainsequence-8.0.4.tar.gz", hash = "sha256:fc630eaf1febd27a8da3b9d8b7c9b590a756f2fd629d86c50049c54778bad90a", size = 539211, upload-time = "2026-08-29T15:35:35.112Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/8e/cc/56fe5dfd1169f9d8923d1bddf3f88abc932d56d939b5be507858c6c4696f/mainsequence-8.1.8.tar.gz", hash = "sha256:4ac49ce8331d94d3cf0db1c7bc39acd479aea02246d4e69427f11d3787b088d1", size = 539938, upload-time = "2026-09-08T11:55:40.57Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/9a/1e/1b15c3cf8029655f81d35202f076d44ac6c179d550f6d4d1b1ca59093ca8/mainsequence-8.0.4-py3-none-any.whl", hash = "sha256:66102c7e05ec0d20458186c3db3f730f436e2b1a97cca846345151b60e7edeb2", size = 414929, upload-time = "2026-08-29T15:35:32.951Z" },
+    { url = "https://files.pythonhosted.org/packages/94/7f/7acb3018c8a86ffebcf19ef79ed7524b58563eeb3e4c5ee4c7955eeeb0cc/mainsequence-8.1.8-py3-none-any.whl", hash = "sha256:10db0a0c3effb9ce8269b90e30619d581ef2a8bacc9e31ba0816ed281d300d49", size = 411676, upload-time = "2026-09-08T11:55:38.8Z" },
 ]
 
 [[package]]
@@ -496,7 +496,7 @@ wheels = [
 
 [[package]]
 name = "marketsanalytics"
-version = "0.1.9"
+version = "0.1.10"
 source = { editable = "." }
 dependencies = [
     { name = "fastapi" },

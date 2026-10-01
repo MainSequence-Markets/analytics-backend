@@ -55,11 +55,6 @@ The Command Center connection contract is available at
   --host 127.0.0.1 --port 2030 --reload --reload-dir api --reload-dir src
 ```
 
-Run the API, scripts and tests from the repository root. `mainsequence-metatable` installs its
-own top-level `api` package (including `api.app.main`); when the repository root is not first on
-`sys.path`, `api.app.main:app` resolves to that package instead of this API. Pytest adds the
-repository root through `[tool.pytest.ini_options] pythonpath`.
-
 ## Verification
 
 ```bash

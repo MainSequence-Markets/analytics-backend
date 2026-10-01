@@ -29,9 +29,6 @@ Use the VS Code configuration **FastAPI: Markets Analytics (2030)** or run:
   --host 127.0.0.1 --port 2030 --reload --reload-dir api --reload-dir src
 ```
 
-Run it from the repository root: `mainsequence-metatable` installs its own top-level `api`
-package, which would otherwise be imported instead of this one.
-
 ## Verify
 
 ```bash

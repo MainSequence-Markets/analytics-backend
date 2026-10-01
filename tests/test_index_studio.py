@@ -129,6 +129,7 @@ def test_index_studio_openapi_exposes_formula_sources_and_lifecycle_only() -> No
 
 def test_formula_source_search_runs_bounded_identity_operations_concurrently(monkeypatch) -> None:
     from msm.api import base as api_base
+    from msm.models import AssetTable, IndexTable
     from msm.repositories import base as repository_base
 
     context = object()
@@ -144,12 +145,13 @@ def test_formula_source_search_runs_bounded_identity_operations_concurrently(mon
         }
     ]
 
-    def compile_operation(statement, *, context, operation, models, access):
+    branch_tables = {AssetTable.__table__: "AssetTable", IndexTable.__table__: "IndexTable"}
+
+    def compile_operation(statement, *, context, operation):
         compiled_operations.append(statement)
         assert operation == "select"
-        assert access == "read"
-        assert len(models) == 1
-        return models[0].__name__
+        (table,) = statement.get_final_froms()
+        return branch_tables[table]
 
     def execute_operation(operation, *, context):
         executed_operations.append(operation)

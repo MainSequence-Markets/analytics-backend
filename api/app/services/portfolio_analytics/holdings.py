@@ -25,7 +25,7 @@ from api.app.contracts.portfolio_analytics.holdings import (
 DEFAULT_OPERATION_TIMEOUT = (5.0, 60.0)
 MAX_HOLDER_QUERY_ROWS = 50_000
 PortfolioHolderReadExecutor = Callable[
-    [Any, Sequence[type[Any]]],
+    [Any],
     Mapping[str, Any] | list[Any] | None,
 ]
 
@@ -199,15 +199,8 @@ def _execute_rows(
     *,
     executor: PortfolioHolderReadExecutor | None,
 ) -> list[dict[str, Any]]:
-    models = [
-        AssetTable,
-        PortfolioTable,
-        PortfolioWeightsStorage,
-        PortfolioGroupMembershipTable,
-        PortfolioGroupTable,
-    ]
     if executor is not None:
-        return _operation_rows(executor(statement, models))
+        return _operation_rows(executor(statement))
 
     from msm.api.base import operation_result_rows
     from msm.api.portfolios import Portfolio
@@ -223,8 +216,6 @@ def _execute_rows(
         statement,
         context=context,
         operation="select",
-        models=models,
-        access="read",
     )
     return [
         dict(row)

@@ -39,8 +39,8 @@ def portfolio_label(row: Any) -> str:
 def search_groups(query: str = "", *, limit: int = 50) -> pd.DataFrame:
     """Search groups through a context attached only to PortfolioGroupTable."""
 
-    statement, models = _portfolio_group_select(query=query, limit=limit)
-    rows = _execute_select(statement, models=models, context_row="group_only")
+    statement = _portfolio_group_select(query=query, limit=limit)
+    rows = _execute_select(statement, context_row="group_only")
     return _groups_frame_from_rows(rows)
 
 
@@ -50,8 +50,8 @@ def selected_groups(group_uids: Sequence[str]) -> pd.DataFrame:
     clean_uids = _uuid_strings(group_uids)
     if not clean_uids:
         return pd.DataFrame(columns=["group_uid", "group", "unique_identifier", "description"])
-    statement, models = _portfolio_group_by_uid_select(clean_uids)
-    rows = _execute_select(statement, models=models, context_row="group_only")
+    statement = _portfolio_group_by_uid_select(clean_uids)
+    rows = _execute_select(statement, context_row="group_only")
     frame = _groups_frame_from_rows(rows).rename(columns={"display_name": "group"})
     requested = pd.DataFrame({"group_uid": clean_uids})
     if frame.empty:
@@ -73,11 +73,11 @@ def selected_portfolios(
             columns=["portfolio_uid", "portfolio", "portfolio_identifier", "group_uid", "group"]
         )
 
-    statement, models = _selected_portfolios_select(
+    statement = _selected_portfolios_select(
         group_uids=clean_group_uids,
         portfolio_uids=clean_portfolio_uids,
     )
-    rows = _execute_select(statement, models=models, context_row="portfolio")
+    rows = _execute_select(statement, context_row="portfolio")
     frame = _portfolio_frame_from_rows(rows)
     if frame.empty:
         return frame
@@ -101,11 +101,11 @@ def selected_portfolio_memberships(
         return pd.DataFrame(
             columns=["portfolio_uid", "portfolio", "portfolio_identifier", "group_uid", "group"]
         )
-    statement, models = _selected_portfolios_select(
+    statement = _selected_portfolios_select(
         group_uids=clean_group_uids,
         portfolio_uids=clean_portfolio_uids,
     )
-    rows = _execute_select(statement, models=models, context_row="portfolio")
+    rows = _execute_select(statement, context_row="portfolio")
     frame = _portfolio_frame_from_rows(rows)
     if frame.empty:
         return frame
@@ -196,7 +196,7 @@ def selected_portfolios_frame(
     )
 
 
-def _portfolio_group_select(*, query: str = "", limit: int = 50) -> tuple[Any, list[Any]]:
+def _portfolio_group_select(*, query: str = "", limit: int = 50) -> Any:
     from msm.models import PortfolioGroupTable
     from sqlalchemy import func, or_, select
 
@@ -216,12 +216,10 @@ def _portfolio_group_select(*, query: str = "", limit: int = 50) -> tuple[Any, l
                 func.lower(PortfolioGroupTable.description).contains(needle),
             )
         )
-    return statement.order_by(PortfolioGroupTable.display_name).limit(int(limit)), [
-        PortfolioGroupTable
-    ]
+    return statement.order_by(PortfolioGroupTable.display_name).limit(int(limit))
 
 
-def _portfolio_group_by_uid_select(group_uids: Sequence[str]) -> tuple[Any, list[Any]]:
+def _portfolio_group_by_uid_select(group_uids: Sequence[str]) -> Any:
     from msm.models import PortfolioGroupTable
     from sqlalchemy import select
 
@@ -235,14 +233,14 @@ def _portfolio_group_by_uid_select(group_uids: Sequence[str]) -> tuple[Any, list
         .where(PortfolioGroupTable.uid.in_([uuid.UUID(value) for value in group_uids]))
         .order_by(PortfolioGroupTable.display_name)
     )
-    return statement, [PortfolioGroupTable]
+    return statement
 
 
 def _selected_portfolios_select(
     *,
     group_uids: Sequence[str],
     portfolio_uids: Sequence[str],
-) -> tuple[Any, list[Any]]:
+) -> Any:
     from msm.models import PortfolioGroupMembershipTable, PortfolioGroupTable, PortfolioTable
     from sqlalchemy import select
 
@@ -273,10 +271,7 @@ def _selected_portfolios_select(
         statement = statement.where(
             PortfolioTable.uid.in_([uuid.UUID(value) for value in portfolio_uids])
         )
-    return (
-        statement.order_by(PortfolioTable.unique_identifier, PortfolioGroupTable.display_name),
-        [PortfolioTable, PortfolioGroupMembershipTable, PortfolioGroupTable],
-    )
+    return statement.order_by(PortfolioTable.unique_identifier, PortfolioGroupTable.display_name)
 
 
 def _portfolio_group_context() -> Any:
@@ -303,7 +298,6 @@ def _portfolio_group_context() -> Any:
 def _execute_select(
     statement: Any,
     *,
-    models: Sequence[Any],
     context_row: str = "portfolio",
     context: Any | None = None,
 ) -> list[dict[str, Any]]:
@@ -320,8 +314,6 @@ def _execute_select(
         statement,
         context=context,
         operation="select",
-        models=list(models),
-        access="read",
     )
     result = execute_markets_operation(operation, context=context)
     return [dict(row) for row in operation_result_rows(result)]

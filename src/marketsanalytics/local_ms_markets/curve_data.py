@@ -13,11 +13,10 @@ import pandas as pd
 def discount_curve_data_interface(source_binding: Any) -> Any:
     """Reuse attached curve storage when it matches the selected source binding."""
 
+    from metatables import TimeIndexTableRef
     from msm_pricing.data_interface import MSDataInterface
     from msm_pricing.data_nodes.curves.storage import DiscountCurvesStorage
     from msm_pricing.settings import PRICING_CONCEPT_DISCOUNT_CURVES
-
-    from mainsequence.meta_tables import TimeIndexTableRef
 
     configuration = {
         "data_node_uids": {

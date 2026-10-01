@@ -230,11 +230,7 @@ def m_bond_universe_history(
         .where(*filters)
         .order_by(asc(vector.c.time_index), asc(details.c.valmer_unique_identifier))
     )
-    return bonds.execute_rows(
-        context,
-        statement,
-        models=[ValmerVectorPricesStorage, ValmerAssetDetailsTable],
-    )
+    return bonds.execute_rows(context, statement)
 
 
 def _requested_end(value: dt.date | None) -> dt.datetime:

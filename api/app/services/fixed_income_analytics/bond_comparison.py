@@ -96,11 +96,7 @@ def bond_comparison_filters(
         .select_from(joined)
         .where(*scoped_filters),
     ]
-    option_rows = bonds.execute_rows(
-        context,
-        union_all(*option_statements),
-        models=[ValmerVectorPricesStorage, ValmerAssetDetailsTable, AssetTable],
-    )
+    option_rows = bonds.execute_rows(context, union_all(*option_statements))
     response = BondComparisonFiltersResponse(
         valuation_dates=[value.date() for value in bonds.valuation_times(context)],
         selected_valuation_date=selected_time.date(),
@@ -238,11 +234,7 @@ def bond_comparison(request: BondComparisonRequest) -> BondComparisonResponse:
         .order_by(desc(metric_expression).nullslast(), details.c.valmer_unique_identifier)
         .limit(MAX_COMPARISON_ROWS + 1)
     )
-    rows = bonds.execute_rows(
-        context,
-        statement,
-        models=[ValmerVectorPricesStorage, ValmerAssetDetailsTable, AssetTable],
-    )
+    rows = bonds.execute_rows(context, statement)
     total_rows = int(rows[0].get("total_rows") or 0) if rows else 0
     if total_rows > MAX_COMPARISON_ROWS:
         raise BondComparisonUniverseTooLarge(

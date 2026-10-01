@@ -183,11 +183,7 @@ def bond_search(request: BondSearchRequest) -> TabularFrameResponse:
         .offset(offset)
         .limit(request.page_size)
     )
-    rows = _execute_rows(
-        context,
-        statement,
-        models=[ValmerVectorPricesStorage, ValmerAssetDetailsTable, AssetTable],
-    )
+    rows = _execute_rows(context, statement)
     total_rows = int(rows[0].pop("total_rows") or 0) if rows else 0
     if not rows and request.page > 1:
         total_rows = _scalar_count(
@@ -268,11 +264,7 @@ def bond_history(request: BondHistoryRequest) -> BondHistoryResponse:
         .where(*filters)
         .order_by(vector.c.time_index)
     )
-    rows = _execute_rows(
-        context,
-        statement,
-        models=[ValmerVectorPricesStorage],
-    )
+    rows = _execute_rows(context, statement)
     analysis = build_bond_history(pd.DataFrame(rows), metric=request.metric)
     available_market_dates = sum(
         1
@@ -417,11 +409,7 @@ def _history_instrument(
         )
         .limit(1)
     )
-    rows = _execute_rows(
-        context,
-        statement,
-        models=[ValmerAssetDetailsTable, AssetTable],
-    )
+    rows = _execute_rows(context, statement)
     if not rows:
         return BondHistoryInstrument(asset_identifier=asset_identifier)
     return BondHistoryInstrument.model_validate(rows[0])
@@ -440,7 +428,7 @@ def _valuation_times(context: Any) -> list[dt.datetime]:
         .order_by(desc(vector.c.time_index))
         .limit(VALUATION_DATE_LIMIT)
     )
-    rows = _execute_rows(context, statement, models=[ValmerVectorPricesStorage])
+    rows = _execute_rows(context, statement)
     values = [_to_utc_datetime(row["time_index"]) for row in rows]
     with _CACHE_LOCK:
         _VALUATION_TIME_CACHE = (now + FILTER_CACHE_SECONDS, values)
@@ -487,11 +475,7 @@ def _grouped_option_counts(
         .group_by(column)
         .order_by(column)
     )
-    rows = _execute_rows(
-        context,
-        statement,
-        models=[ValmerAssetDetailsTable, AssetTable],
-    )
+    rows = _execute_rows(context, statement)
     with _CACHE_LOCK:
         _FILTER_OPTION_CACHE[cache_key] = (now + FILTER_CACHE_SECONDS, rows)
         expired = [key for key, (expiry, _) in _FILTER_OPTION_CACHE.items() if expiry <= now]
@@ -545,32 +529,16 @@ def _static_bond_join() -> Any:
     return details.join(assets, details.c.asset_uid == assets.c.uid)
 
 
-def _scalar_count(
-    context: Any,
-    statement: Select[Any],
-    *,
-    models: Sequence[Any] | None = None,
-) -> int:
-    rows = _execute_rows(
-        context,
-        statement,
-        models=models or [ValmerVectorPricesStorage, ValmerAssetDetailsTable, AssetTable],
-    )
+def _scalar_count(context: Any, statement: Select[Any]) -> int:
+    rows = _execute_rows(context, statement)
     return int(rows[0].get("total_rows") or 0) if rows else 0
 
 
-def _execute_rows(
-    context: Any,
-    statement: Select[Any],
-    *,
-    models: Sequence[Any],
-) -> list[dict[str, Any]]:
+def _execute_rows(context: Any, statement: Select[Any]) -> list[dict[str, Any]]:
     operation = compile_markets_statement(
         statement,
         context=context,
         operation="select",
-        models=list(models),
-        access="read",
     )
     result = execute_markets_operation(operation, context=context)
     return [dict(row) for row in operation_result_rows(result)]
@@ -617,15 +585,10 @@ def bond_join(selected_time: dt.datetime) -> Any:
     return _bond_join(selected_time)
 
 
-def execute_rows(
-    context: Any,
-    statement: Any,
-    *,
-    models: Sequence[Any],
-) -> list[dict[str, Any]]:
+def execute_rows(context: Any, statement: Any) -> list[dict[str, Any]]:
     """Compile and execute a governed Fixed Income Analytics statement."""
 
-    return _execute_rows(context, statement, models=models)
+    return _execute_rows(context, statement)
 
 
 __all__ = [

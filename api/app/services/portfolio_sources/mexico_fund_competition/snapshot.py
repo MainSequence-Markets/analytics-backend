@@ -834,7 +834,6 @@ def _portfolio_values_rows(
 def _execute_select(
     statement: Any,
     *,
-    models: Sequence[Any],
     context_row: str = "portfolio",
 ) -> list[dict[str, Any]]:
     from msm.api.assets import Asset
@@ -851,23 +850,21 @@ def _execute_select(
         statement,
         context=context,
         operation="select",
-        models=list(models),
-        access="read",
     )
     result = execute_markets_operation(operation, context=context)
     return [dict(row) for row in operation_result_rows(result)]
 
 
 def _portfolio_service_executor():
-    def _run(statement: Any, models: Sequence[Any]) -> list[dict[str, Any]]:
-        return _execute_select(statement, models=models, context_row="portfolio")
+    def _run(statement: Any) -> list[dict[str, Any]]:
+        return _execute_select(statement, context_row="portfolio")
 
     return _run
 
 
 def _asset_service_executor():
-    def _run(statement: Any, models: Sequence[Any]) -> list[dict[str, Any]]:
-        return _execute_select(statement, models=models, context_row="asset")
+    def _run(statement: Any) -> list[dict[str, Any]]:
+        return _execute_select(statement, context_row="asset")
 
     return _run
 

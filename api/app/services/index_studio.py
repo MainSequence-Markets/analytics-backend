@@ -11,6 +11,7 @@ from threading import Lock, Thread
 from time import monotonic
 from typing import Literal
 
+from metatables import MetaTable
 from msm.analytics.indices import (
     IndexFormulaDefinition,
     canonical_formula,
@@ -39,7 +40,6 @@ from api.app.contracts.index_studio import (
 from api.app.transport.tabular import (
     dataframe_to_tabular_frame,
 )
-from mainsequence.client.metatables import MetaTable
 
 _NUMERIC_TYPES = {
     "smallint",
@@ -142,8 +142,6 @@ def _load_registered_index_types() -> IndexStudioIndexTypesResponse:
         statement,
         context=context,
         operation="select",
-        models=[IndexTypeTable],
-        access="read",
     )
     result = execute_markets_operation(operation, context=context)
     return IndexStudioIndexTypesResponse(
@@ -348,6 +346,7 @@ def _filter_formula_source_catalog(
 
 
 def _formula_source_catalog_rows() -> list[dict]:
+    from metatables import MetaTableOperationLimits
     from msm.api.base import operation_result_rows
     from msm.models import AssetTable, IndexTable
     from msm.repositories.base import (
@@ -356,8 +355,6 @@ def _formula_source_catalog_rows() -> list[dict]:
         execute_markets_operation,
     )
     from sqlalchemy import literal, select, union_all
-
-    from mainsequence.client.metatables import MetaTableOperationLimits
 
     _formula_source_context()
     statement = union_all(
@@ -387,8 +384,6 @@ def _formula_source_catalog_rows() -> list[dict]:
         statement,
         context=context,
         operation="select",
-        models=[AssetTable, IndexTable],
-        access="read",
     )
     result = execute_markets_operation(operation, context=context)
     rows = [dict(row) for row in operation_result_rows(result)]
@@ -432,27 +427,22 @@ def _formula_source_search_rows(
             else_=2,
         )
         branches.append(
-            (
-                (
-                    select(
-                        AssetTable.uid.label("uid"),
-                        AssetTable.unique_identifier.label("identifier"),
-                        AssetTable.unique_identifier.label("label"),
-                        literal("asset").label("kind"),
-                        AssetTable.asset_type.label("type_code"),
-                        asset_rank.label("search_rank"),
-                    )
-                    .where(
-                        or_(
-                            asset_identifier.contains(needle),
-                            compact_asset_identifier.contains(compact_needle),
-                        )
-                    )
-                    .order_by(asset_rank, asset_identifier, AssetTable.uid)
-                    .limit(limit)
-                ),
-                [AssetTable],
-            ),
+            select(
+                AssetTable.uid.label("uid"),
+                AssetTable.unique_identifier.label("identifier"),
+                AssetTable.unique_identifier.label("label"),
+                literal("asset").label("kind"),
+                AssetTable.asset_type.label("type_code"),
+                asset_rank.label("search_rank"),
+            )
+            .where(
+                or_(
+                    asset_identifier.contains(needle),
+                    compact_asset_identifier.contains(compact_needle),
+                )
+            )
+            .order_by(asset_rank, asset_identifier, AssetTable.uid)
+            .limit(limit)
         )
 
     if kind in {"index", "all"}:
@@ -470,43 +460,34 @@ def _formula_source_search_rows(
             else_=4,
         )
         branches.append(
-            (
-                (
-                    select(
-                        IndexTable.uid.label("uid"),
-                        IndexTable.unique_identifier.label("identifier"),
-                        IndexTable.display_name.label("label"),
-                        literal("index").label("kind"),
-                        IndexTable.index_type.label("type_code"),
-                        index_rank.label("search_rank"),
-                    )
-                    .where(
-                        or_(
-                            index_identifier.contains(needle),
-                            index_name.contains(needle),
-                            index_description.contains(needle),
-                            compact_index_identifier.contains(compact_needle),
-                            compact_index_name.contains(compact_needle),
-                            compact_index_description.contains(compact_needle),
-                        )
-                    )
-                    .order_by(index_rank, index_name, index_identifier, IndexTable.uid)
-                    .limit(limit)
-                ),
-                [IndexTable],
-            ),
+            select(
+                IndexTable.uid.label("uid"),
+                IndexTable.unique_identifier.label("identifier"),
+                IndexTable.display_name.label("label"),
+                literal("index").label("kind"),
+                IndexTable.index_type.label("type_code"),
+                index_rank.label("search_rank"),
+            )
+            .where(
+                or_(
+                    index_identifier.contains(needle),
+                    index_name.contains(needle),
+                    index_description.contains(needle),
+                    compact_index_identifier.contains(compact_needle),
+                    compact_index_name.contains(compact_needle),
+                    compact_index_description.contains(compact_needle),
+                )
+            )
+            .order_by(index_rank, index_name, index_identifier, IndexTable.uid)
+            .limit(limit)
         )
 
     if len(branches) == 1:
-        rows = _execute_formula_source_search(*branches[0])
+        rows = _execute_formula_source_search(branches[0])
     else:
         futures = [
-            _FORMULA_SOURCE_SEARCH_EXECUTOR.submit(
-                _execute_formula_source_search,
-                statement,
-                models,
-            )
-            for statement, models in branches
+            _FORMULA_SOURCE_SEARCH_EXECUTOR.submit(_execute_formula_source_search, statement)
+            for statement in branches
         ]
         rows = [row for future in futures for row in future.result()]
     rows.sort(
@@ -529,7 +510,7 @@ def _formula_source_search_rows(
     ]
 
 
-def _execute_formula_source_search(statement, models) -> list[dict]:
+def _execute_formula_source_search(statement) -> list[dict]:
     from msm.api.base import operation_result_rows
     from msm.repositories.base import compile_markets_statement, execute_markets_operation
 
@@ -538,8 +519,6 @@ def _execute_formula_source_search(statement, models) -> list[dict]:
         statement,
         context=context,
         operation="select",
-        models=models,
-        access="read",
     )
     result = execute_markets_operation(operation, context=context)
     return [dict(row) for row in operation_result_rows(result)]

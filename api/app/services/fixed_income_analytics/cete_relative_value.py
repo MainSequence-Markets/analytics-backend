@@ -198,11 +198,7 @@ def _current_cetes(
         .order_by(asc(details.c.maturity_date), asc(details.c.valmer_unique_identifier))
         .limit(CETE_QUERY_LIMIT)
     )
-    return bonds.execute_rows(
-        context,
-        statement,
-        models=[ValmerVectorPricesStorage, ValmerAssetDetailsTable],
-    )
+    return bonds.execute_rows(context, statement)
 
 
 def _curve_source(market_data_set: str) -> tuple[Any, Any]:

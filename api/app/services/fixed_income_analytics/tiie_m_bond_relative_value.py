@@ -146,11 +146,7 @@ def _current_m_bonds(
         .order_by(asc(details.c.maturity_date), asc(details.c.valmer_unique_identifier))
         .limit(M_BOND_QUERY_LIMIT)
     )
-    return bonds.execute_rows(
-        context,
-        statement,
-        models=[ValmerVectorPricesStorage, ValmerAssetDetailsTable],
-    )
+    return bonds.execute_rows(context, statement)
 
 
 def _curve_observation(

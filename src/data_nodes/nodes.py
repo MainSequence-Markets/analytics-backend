@@ -1,16 +1,15 @@
 import datetime as dt
 
 import pandas as pd
-from pydantic import Field
-from sqlalchemy import DateTime, Float
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
-
-from mainsequence.meta_tables import (
+from metatables import (
     PlatformTimeIndexMetaTable,
     TimeIndexTableRef,
     TimeIndexTableUpdateConfig,
     TimeIndexTableUpdater,
 )
+from pydantic import Field
+from sqlalchemy import DateTime, Float
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
 class NodeConfiguration(TimeIndexTableUpdateConfig):

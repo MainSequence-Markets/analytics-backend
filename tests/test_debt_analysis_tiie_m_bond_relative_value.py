@@ -154,9 +154,8 @@ def test_tiie_m_bond_openapi_operation_is_registered() -> None:
 def test_m_bond_snapshot_query_is_bounded_and_type_m_only(monkeypatch) -> None:
     captured: dict[str, object] = {}
 
-    def capture(context, statement, *, models):
+    def capture(context, statement):
         captured["statement"] = statement
-        captured["models"] = models
         return []
 
     monkeypatch.setattr(tiie_rv_service.bonds, "execute_rows", capture)

@@ -331,9 +331,8 @@ def test_cete_rv_openapi_operation_is_registered() -> None:
 def test_cete_snapshot_query_is_bounded_and_type_bi_only(monkeypatch) -> None:
     captured: dict[str, object] = {}
 
-    def capture(context, statement, *, models):
+    def capture(context, statement):
         captured["statement"] = statement
-        captured["models"] = models
         return []
 
     monkeypatch.setattr(cete_rv_service.bonds, "execute_rows", capture)

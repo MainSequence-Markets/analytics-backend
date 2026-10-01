@@ -35,10 +35,10 @@ GROUP_B = uuid.UUID("dddddddd-dddd-4ddd-8ddd-dddddddddddd")
 
 
 def test_lookup_uses_one_latest_snapshot_query_and_normalizes_groups() -> None:
-    calls: list[tuple[Any, list[type[Any]]]] = []
+    calls: list[Any] = []
 
-    def executor(statement: Any, models: list[type[Any]]) -> list[dict[str, Any]]:
-        calls.append((statement, models))
+    def executor(statement: Any) -> list[dict[str, Any]]:
+        calls.append(statement)
         return [
             _row(PORTFOLIO_A, "Portfolio A", 0.125, GROUP_A, "Government Funds"),
             _row(PORTFOLIO_A, "Portfolio A", 0.125, GROUP_B, "Long Duration"),
@@ -51,7 +51,7 @@ def test_lookup_uses_one_latest_snapshot_query_and_normalizes_groups() -> None:
     )
 
     assert len(calls) == 1
-    sql = str(calls[0][0]).lower()
+    sql = str(calls[0]).lower()
     assert "candidate_portfolios" in sql
     assert "latest_snapshots" in sql
     assert "max(" in sql

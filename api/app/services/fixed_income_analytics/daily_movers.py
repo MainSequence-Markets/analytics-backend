@@ -15,7 +15,7 @@ from valmer_connectors.meta_tables.valmer_asset_details import (
 )
 from valmer_connectors.queries.vector_quotes import (
     normalize_valmer_quote_frame,
-    valmer_vector_node,
+    valmer_vector_table_ref,
 )
 
 from api.app.services.portfolio_sources.mexico_fund_competition.asset_universe import (
@@ -125,7 +125,7 @@ def daily_movers_frame(
 def _read_recent_vector() -> pd.DataFrame:
     end_date = dt.datetime.now(dt.UTC)
     start_date = end_date - dt.timedelta(days=RECENT_LOOKBACK_DAYS)
-    frame = valmer_vector_node().get_df_between_dates(
+    frame = valmer_vector_table_ref().get_df_between_dates(
         start_date=start_date,
         end_date=end_date,
         columns=["time_index", "asset_identifier", "yield_rate", "spread"],
@@ -152,8 +152,6 @@ def _read_asset_details() -> pd.DataFrame:
         statement,
         context=context,
         operation="select",
-        models=[ValmerAssetDetailsTable],
-        access="read",
     )
     result = execute_markets_operation(operation, context=context)
     return pd.DataFrame([dict(row) for row in operation_result_rows(result)])

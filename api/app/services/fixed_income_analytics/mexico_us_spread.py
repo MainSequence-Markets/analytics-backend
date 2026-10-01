@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime as dt
 
 import pandas as pd
+from metatables import TimeIndexTableRef
 from valmer_connectors.data_nodes.canonical_index_values import (
     DailyIndexValuesStorage,
 )
@@ -25,7 +26,6 @@ from api.app.transport.tabular import (
     field,
     number,
 )
-from mainsequence.meta_tables import TimeIndexTableRef
 from src.marketsanalytics.fixed_income.m_bond_spreads import select_m_bond_benchmarks
 from src.marketsanalytics.fixed_income.mexico_us_spread import (
     BANXICO_POLICY_IDENTIFIER,

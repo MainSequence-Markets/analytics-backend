@@ -15,3 +15,13 @@ Patched wheel SHA-256:
 
 Remove this wheel and restore the upstream source dependency when Valmer
 publishes an SDK-8-compatible release.
+
+## Pending replacement for SDK 9
+
+The project now requires `mainsequence>=9.0.1,<10`, `mainsequence-metatable` and
+`ms-markets[portfolios]>=2,<3`. This 0.1.25 wheel still requires `ms-markets<2`
+and imports the retired `mainsequence.meta_tables`, so it cannot resolve or run
+against those pins. Before `uv.lock` and `requirements.txt` are regenerated,
+replace it with a wheel built from the released, SDK-9-migrated
+`valmer-connectors`, and update the `[tool.uv.sources]` path and the
+`valmer-connectors>=` floor in `pyproject.toml` to that wheel's version.

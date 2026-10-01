@@ -591,11 +591,10 @@ def test_latest_weights_query_delegates_to_canonical_service(monkeypatch):
     captured = []
     snapshot_time = dt.datetime(2026, 1, 3, tzinfo=dt.UTC)
 
-    def fake_execute(statement, *, models, context_row="portfolio"):
+    def fake_execute(statement, *, context_row="portfolio"):
         captured.append(
             {
                 "statement": str(statement),
-                "models": models,
                 "context_row": context_row,
             }
         )
@@ -622,7 +621,6 @@ def test_latest_weights_query_delegates_to_canonical_service(monkeypatch):
     ]
     assert captured
     assert captured[0]["context_row"] == "portfolio"
-    assert len(captured[0]["models"]) == 2
     statement = captured[0]["statement"]
     assert "max(" in statement.lower()
     assert "GROUP BY" in statement
@@ -3573,10 +3571,9 @@ def test_supplemental_curve_resolves_as_display_only_analysis_curve(monkeypatch)
 
 
 def test_discount_curve_reader_reuses_runtime_attached_storage(monkeypatch):
+    from metatables import TimeIndexTableRef
     from msm_pricing.data_nodes.curves.storage import DiscountCurvesStorage
     from msm_pricing.settings import PRICING_CONCEPT_DISCOUNT_CURVES
-
-    from mainsequence.meta_tables import TimeIndexTableRef
 
     storage_uid = uuid.uuid4()
     attached_meta_table = object()

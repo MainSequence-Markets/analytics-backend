@@ -10,7 +10,7 @@ from collections.abc import Sequence
 from typing import Any
 
 import pandas as pd
-from command_center.contracts import TabularFrameResponse
+from msm.api.http import TabularFrameResponse
 
 from api.app.transport.tabular import (
     currency,

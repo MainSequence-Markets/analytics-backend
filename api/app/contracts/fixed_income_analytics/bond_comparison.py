@@ -5,7 +5,7 @@ from __future__ import annotations
 import datetime as dt
 from typing import Literal, Self
 
-from command_center.contracts import TabularFrameResponse
+from msm.api.http import TabularFrameResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 BondComparisonAxis = Literal["yield", "spread"]

@@ -9,8 +9,8 @@ from collections.abc import Callable
 from typing import Annotated, Any
 
 import pandas as pd
-from command_center.contracts import TabularFrameResponse
 from fastapi import APIRouter, Body, HTTPException, Query
+from msm.api.http import TabularFrameResponse
 
 from api.app.contracts.portfolio_analytics.api import (
     CorrelationRequest,

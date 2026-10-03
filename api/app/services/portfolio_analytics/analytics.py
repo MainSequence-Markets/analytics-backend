@@ -8,7 +8,7 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-from command_center.contracts import TabularFrameResponse
+from msm.api.http import TabularFrameResponse
 
 from api.app.services.portfolio_sources.mexico_fund_competition import (
     snapshot,

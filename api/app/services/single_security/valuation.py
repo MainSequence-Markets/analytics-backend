@@ -6,7 +6,7 @@ import datetime as dt
 from typing import Any
 
 import pandas as pd
-from command_center.contracts import TabularFrameResponse
+from msm.api.http import TabularFrameResponse
 from msm_pricing.scenarios.curves import (
     CurveBumpSpec,
     CurveScenario,

@@ -11,7 +11,7 @@ dependencies = [
   "fastapi>=0.110,<1",
   "mainsequence>=9.0.2,<10",
   "mainsequence-metatable>=0.1.6,<0.2",
-  "ms-markets[portfolios]>=2,<3",
+  "ms-markets[portfolios]>=2.2,<3",
   "valmer-connectors>=0.1.46",
   "uvicorn>=0.29,<1",
 ]

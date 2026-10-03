@@ -14,7 +14,7 @@ from dataclasses import field as dataclass_field
 from typing import Any
 
 import pandas as pd
-from command_center.contracts import TabularFrameResponse
+from msm.api.http import TabularFrameResponse
 from msm.services.assets import asset_reference_details
 from msm_portfolios.services import latest_portfolio_weights
 from msm_portfolios.services import portfolio_values as read_portfolio_values

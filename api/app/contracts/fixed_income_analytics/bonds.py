@@ -5,7 +5,7 @@ from __future__ import annotations
 import datetime as dt
 from typing import Literal
 
-from command_center.contracts import TabularFrameResponse
+from msm.api.http import TabularFrameResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 BondSortField = Literal[

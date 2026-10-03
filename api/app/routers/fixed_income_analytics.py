@@ -5,9 +5,9 @@ from __future__ import annotations
 import datetime as dt
 from typing import Annotated, Literal
 
-from command_center.contracts import TabularFrameResponse
 from fastapi import APIRouter, Body, HTTPException, Query
 from fastapi.concurrency import run_in_threadpool
+from msm.api.http import TabularFrameResponse
 
 from api.app.contracts.fixed_income_analytics import (
     BondComparisonFiltersResponse,

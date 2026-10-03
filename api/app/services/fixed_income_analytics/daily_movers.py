@@ -5,8 +5,8 @@ from __future__ import annotations
 import datetime as dt
 
 import pandas as pd
-from command_center.contracts import TabularFrameResponse
 from msm.api.base import operation_result_rows
+from msm.api.http import TabularFrameResponse
 from msm.repositories.base import compile_markets_statement, execute_markets_operation
 from sqlalchemy import select
 from valmer_connectors.meta_tables.valmer_asset_details import (

@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from command_center.contracts import CORE_TABULAR_FRAME_CONTRACT
 from fastapi import APIRouter, Request
+from msm.api.http import CORE_TABULAR_FRAME_CONTRACT
 
 router = APIRouter(tags=["command-center-contract"])
 

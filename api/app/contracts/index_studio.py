@@ -6,9 +6,9 @@ import datetime as dt
 import uuid
 from typing import Any, Literal
 
-from command_center.contracts import TabularFrameResponse
 from msm.analytics.indices import IndexFormulaDefinition, IndexFormulaInput
 from msm.api import Index
+from msm.api.http import TabularFrameResponse
 from msm.services.indices import IndexFormulaDetail, IndexFormulaSummary
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 

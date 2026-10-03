@@ -10,8 +10,8 @@ from threading import Lock
 from typing import Any
 
 import pandas as pd
-from command_center.contracts import TabularFrameResponse
 from msm.api.base import operation_result_rows
+from msm.api.http import TabularFrameResponse
 from msm.models.assets import AssetTable
 from msm.repositories.base import compile_markets_statement, execute_markets_operation
 from sqlalchemy import Select, and_, asc, desc, func, or_, select

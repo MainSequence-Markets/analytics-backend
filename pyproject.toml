@@ -9,10 +9,10 @@ readme = "README.md"
 requires-python = ">=3.13,<3.14"
 dependencies = [
   "fastapi>=0.110,<1",
-  "mainsequence>=9.0.2,<10",
-  "mainsequence-metatable>=0.1.6,<0.2",
-  "ms-markets[portfolios]>=2.2,<3",
-  "valmer-connectors>=0.1.46",
+  "mainsequence>=9.0.5,<10",
+  "mainsequence-metatable>=0.1.18,<0.2",
+  "ms-markets[portfolios]>=2.2.2,<3",
+  "valmer-connectors>=0.1.47",
   "uvicorn>=0.29,<1",
 ]
 
@@ -80,4 +80,4 @@ dev = [
 ]
 
 [tool.uv.sources]
-valmer-connectors = { path = "vendor/valmer_connectors-0.1.46-py3-none-any.whl" }
+valmer-connectors = { path = "vendor/valmer_connectors-0.1.47-py3-none-any.whl" }

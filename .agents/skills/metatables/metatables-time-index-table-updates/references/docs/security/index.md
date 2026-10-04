@@ -11,7 +11,8 @@ records the decision and the migration boundary.
 
 **Applications run Alembic through the client using their environment database login.**
 Direct database connections and general client-side Alembic execution remain blocked.
-Admins can still initialize and upgrade MetaTables system tables in Settings.
+Admins initialize and upgrade MetaTables system tables in Local Settings; a hosted
+deployment's migration Job does so for its declared runtime database.
 
 ## Who owns each decision
 
@@ -22,6 +23,7 @@ Admins can still initialize and upgrade MetaTables system tables in Settings.
 | Application Settings and global Security admission | MetaTables, using the trusted platform admin fact |
 | Sharing, lifecycle and schema admission | The MetaTables API |
 | Data access during SQL execution | Database roles and privileges; SQLite engine authorizer locally |
+| What happens to rows that reference a changed row | The referencing table's foreign key, chosen by whoever controls its schema |
 | Showing permitted actions and access explanations | The Admin UI and Python client, using API decisions |
 
 MetaTables does not maintain another Organization or Environment policy model.
@@ -72,7 +74,8 @@ manage grants and see why each User or Team has access. Global **Settings** and
 Data Sources appears once in the MetaTables catalog menu. Its list and detail
 pages at `/data-sources` and `/data-sources/{uid}` are available to authenticated
 users, including before runtime initialization. Admins manage registrations in
-these same pages. Selecting the runtime DataSource stays in admin-only Settings.
+these same pages. The hosted runtime DataSource is declared by the deployment;
+Local selects its SQLite file in admin-only Settings.
 
 The Admin menu is rendered only when the API reports `is_admin: true`. Its pages
 are `/admin/settings` and `/admin/security`. Old `/settings` and `/security` links
@@ -126,7 +129,10 @@ statement classification or function allowlist. The database enforces access in
 joins, CTEs, subqueries and permitted invoker routines. Database permissions are
 established during setup and schema changes. Catalog tables remain inaccessible,
 views cannot be registered, elevated routines cannot confer owner access, and
-triggered writes and cascading foreign keys are restricted by the engine's policy.
+triggered writes are restricted by the engine's policy. Cascading foreign keys are
+allowed: a referencing table's own foreign key decides what happens to its rows, so
+tables that reference a table never change who may write it. See
+[foreign keys and cascades](permissions.md#foreign-keys-and-cascades).
 
 PostgreSQL stores the catalog in `metatables` and owns managed tables through a
 non-login owner role. User, Team and namespace grants become database privileges
@@ -166,9 +172,11 @@ reconciles catalog metadata and governed-SQL policies after schema changes. See
 
 ## Development database setup
 
-Use Settings to create a fresh development runtime database and explicitly run
-MetaTables migrations. Existing development data is not migrated into the new
-PostgreSQL catalog schema. Setup must also establish database permissions before
-caller SQL is enabled. Keep the hosted DataSource password in a platform Secret;
-it also seeds the derived caller-login passwords. Credentials are exposed only through the authenticated migration connection workflow;
+Declare a fresh hosted development runtime database in the API's `configuration.yaml`
+and its Environment Secret, then deploy; the migration Job initializes it
+([hosted setup](../operations/hosted-runtime.md#set-up-a-hosted-runtime-database)).
+Existing development data is not migrated into the new PostgreSQL catalog schema.
+Setup must also establish database permissions before caller SQL is enabled. The
+login password in the URI Secret also seeds the derived caller-login passwords; each
+deployment reapplies them, so a rotated password reaches them. Credentials are exposed only through the authenticated migration connection workflow;
 ordinary data/query clients do not receive them.

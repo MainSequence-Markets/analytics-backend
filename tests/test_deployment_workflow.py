@@ -1,5 +1,9 @@
 """The single deployment workflow declares only the Markets Analytics API.
 
+The file path and the resource key are the release's identity: renaming either
+deletes the release on the next push and creates a new one with a new UID and
+URL, so these tests pin both.
+
 The repository owns no MetaTables migration provider. The API reads ms-markets
 and Valmer tables, whose own deployments migrate those schemas, so the workflow
 has no migration Job and no execution graph. If the repository adds managed

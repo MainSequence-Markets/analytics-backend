@@ -74,6 +74,21 @@ plain `git push` publishes: every push to the branch redeploys the release. Keep
 agent or scheduled Job in this same file, and validate an edited file against the branch workflow
 template (`POST /api/v1/code-repository-branches/{uid}/validate-workflow/`) before committing it.
 
+The declaration owns the release, which is identified by the branch, this file's path and the key
+`markets-analytics-api`. Removing the declaration, or renaming the file or the key, deletes the
+release on the next push; a renamed declaration creates a new release with a new UID and URL,
+which every Command Center connection to this API would have to follow. Converting the
+declaration to workflow API 2.3.0 (`kind: fastapi` with `source_path: api/app/main.py`, same file
+and key) keeps the release.
+
+Push only after the Environment's MetaTables API runs 0.1.19 or later. This API uses MetaTables
+client 0.1.20, which rejects the `/runtime-context/` response of an API on 0.1.18 or older
+([MetaTables #33](https://github.com/mainsequence-projects/MetaTables/issues/33)): the deployment
+would start and answer `/health`, but its runtime attach and every governed read would fail. A
+local run reads through the same hosted API and fails the same way. `metatables runtime status`,
+without `--local`, prints that API's runtime context without validating it; an API older than
+0.1.19 still lists `runtime_switch_available`.
+
 The workflow has no migration Job and no `execution` graph because the repository owns no
 migration provider. Every table the API reads belongs to ms-markets (`msm_migrations:migration`)
 or Valmer (`valmer_connectors.migrations:migration`), and only the migration Jobs in their own

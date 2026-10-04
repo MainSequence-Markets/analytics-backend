@@ -19,10 +19,14 @@ Security and Index Studio. Weekly fund extraction and update-state APIs belong t
 - `valmer-connectors` resolves from the wheel vendored in `vendor/`. Read
   [vendor/README.md](vendor/README.md) before changing it, `uv.lock` or `requirements.txt`.
 - `.mainsequence/workflows/markets-analytics-api.yaml` is the only workflow file; keep every API,
-  agent and scheduled Job in it. A plain `git push` publishes. The repository owns no migration
-  provider, so the workflow has no migration Job: the ms-markets and Valmer deployments migrate
-  the tables the API reads. Never apply their providers from here or migrate a hosted runtime by
-  hand.
+  agent and scheduled Job in it. A plain `git push` publishes. Do not rename the file or the
+  `markets-analytics-api` key: the next push would delete the release and create one with a new
+  UID and URL. The repository owns no migration provider, so the workflow has no migration Job:
+  the ms-markets and Valmer deployments migrate the tables the API reads. Never apply their
+  providers from here or migrate a hosted runtime by hand.
+- The API reads through the Environment's hosted MetaTables API, locally too. MetaTables client
+  0.1.20 needs that API on 0.1.19 or later; check it before a push as
+  [Deployment](docs/api/analytics_api.md#deployment) describes.
 - The test suite runs offline: it stubs MetaTables execution and never calls the platform.
 - Verify with `.venv/bin/ruff check --select F,I api src/marketsanalytics tests` and
   `.venv/bin/pytest -q`.

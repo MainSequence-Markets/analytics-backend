@@ -14,12 +14,13 @@ Studio. Weekly fund extraction and update-state APIs are owned by the separate
 uv sync
 ```
 
-The project requires the Main Sequence SDK 9.0.5 or later (`mainsequence`), the MetaTables
-client 0.1.18 or later (`mainsequence-metatable`, imported as `metatables`) and
-`ms-markets[portfolios]` 2.2.2 or later, whose `msm.api.http` module provides the
-`core.tabular_frame@v1` response models. `valmer-connectors` resolves from the wheel vendored in
-`vendor/` (see [vendor/README.md](vendor/README.md)), so local and isolated release builds resolve
-the same inputs. It supports Python 3.13.
+The project requires the Main Sequence SDK 9.0.6 or later (`mainsequence`), the MetaTables
+client 0.1.20 or later (`mainsequence-metatable`, imported as `metatables`) and
+`ms-markets[portfolios]` 2.2.5 or later, whose `msm.api.http` module provides the
+`core.tabular_frame@v1` response models. Since 2.2.5 those models leave unset optional fields out
+of the response instead of sending `null`, which the contract rejects. `valmer-connectors`
+resolves from the wheel vendored in `vendor/` (see [vendor/README.md](vendor/README.md)), so local
+and isolated release builds resolve the same inputs. It supports Python 3.13.
 
 After a dependency change, refresh `uv.lock`, `.venv` and `requirements.txt` with
 `.venv/bin/mainsequence code-repository sync --path .` and commit them with the change. Since SDK
@@ -36,6 +37,12 @@ Use the VS Code configuration **FastAPI: Markets Analytics (2030)** or run:
   --host 127.0.0.1 --port 2030 --reload --reload-dir api --reload-dir src
 ```
 
+Locally as when deployed, the API reads through the MetaTables API deployed in the Main Sequence
+Environment that the SDK session selects; it never calls `configure_local_client()`. MetaTables
+client 0.1.20 needs that API on 0.1.19 or later: it rejects the `/runtime-context/` response of
+0.1.18 and older, so the runtime attach and every governed read fail
+([MetaTables #33](https://github.com/mainsequence-projects/MetaTables/issues/33)).
+
 ## Verify
 
 ```bash
@@ -48,6 +55,11 @@ Use the VS Code configuration **FastAPI: Markets Analytics (2030)** or run:
 A plain `git push` publishes the repository. `.mainsequence/workflows/markets-analytics-api.yaml`
 is its only workflow file and declares its only deployed resource, the FastAPI release, which
 redeploys on every push to the branch.
+
+Push only after the Environment's MetaTables API runs 0.1.19 or later; on an older API the new
+deployment starts but cannot read any table (see [Run](#run)). `metatables runtime status`, run
+without `--local` after `mainsequence login`, prints that API's runtime context without validating
+it: an API older than 0.1.19 still lists `runtime_switch_available`.
 
 The workflow has no migration Job because the repository owns no migration provider: the API
 only reads ms-markets and Valmer tables, and the ms-markets and Valmer deployments migrate those

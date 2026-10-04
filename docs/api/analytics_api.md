@@ -65,13 +65,20 @@ The Command Center connection contract is available at
 The OpenAPI document must include the four analytics route families and must not include
 `/workspace/data-operations`.
 
-## Transfer Verification
+## Deployment
 
-The transferred API passes 179 backend tests. A local process smoke test returned `200 OK` from
-`/health`, exposed 62 OpenAPI paths across the four analytics route families, and exposed no Data
-Operations route. Main Sequence SDK 6.0.46 is installed in the target project.
+`.mainsequence/workflows/markets-analytics-api.yaml` is the repository's only workflow file. It
+uses workflow API 2.1.0 and declares the API as a `resource_release` with `release_kind: fastapi`,
+`automatic_deployment: true` and the Command Center site origins in `cors_allowed_origins`. A
+plain `git push` publishes: every push to the branch redeploys the release. Keep any future API,
+agent or scheduled Job in this same file, and validate an edited file against the branch workflow
+template (`POST /api/v1/code-repository-branches/{uid}/validate-workflow/`) before committing it.
 
-ResourceRelease deployment remains pending because the local CLI is not authenticated. Live
-deployment is not considered verified until `mainsequence refresh-token` succeeds and the deployed
-health and representative analytics routes are checked. The session lives in the operating
-system credential store; the repository `.env` holds no Main Sequence credentials.
+The workflow has no migration Job and no `execution` graph because the repository owns no
+migration provider. Every table the API reads belongs to ms-markets (`msm_migrations:migration`)
+or Valmer (`valmer_connectors.migrations:migration`), and only the migration Jobs in their own
+deployment workflows migrate those schemas; this API never creates them. Do not apply either
+provider from this repository, run `metatables migrations upgrade` or `downgrade` against a hosted
+runtime, or migrate at application startup. If the repository ever adds managed tables, give them
+a migration provider of its own and add a migration Job to this workflow that the API deploy
+waits on.

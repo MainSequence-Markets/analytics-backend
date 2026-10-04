@@ -2,20 +2,20 @@
 
 `valmer_connectors-0.1.47-py3-none-any.whl` is an unmodified build of the
 `valmer-connectors` 0.1.47 release, commit
-`bb7b5b0631d875b76bd2cbc6af72970dad1dcd0a` (tag `v0.1.47`). Its metadata requires
+`45c661955eca9fac49f7f752c2f60514ff585320` (tag `v0.1.47`). Its metadata requires
 `mainsequence>=9.0.6,<10`, `mainsequence-metatable>=0.1.20,<0.2` and
 `ms-markets>=2.2.5,<3`, matching this project's pins. It installs only the
 `valmer_connectors` package.
 
 Wheel SHA-256:
-`2be6b9f4a4af1bf508a529c4f5e5db3d0ac085cfb20363b3c86bd115756f6ab9`.
+`2b8ef51d729033e1fe7ae0ae45bf31e92aa41804019ffe81a9d12f0ef63adb73`.
 
 It was built from a `git archive` of that commit, with the zip timestamps fixed
 to the commit's time, so the same commands reproduce the same SHA-256 while the
 build backend (setuptools 84.0.0) is unchanged:
 
 ```bash
-COMMIT=bb7b5b0631d875b76bd2cbc6af72970dad1dcd0a
+COMMIT=45c661955eca9fac49f7f752c2f60514ff585320
 mkdir valmer-0.1.47
 git -C /path/to/valmer-connectors archive "$COMMIT" | tar -x -C valmer-0.1.47
 cd valmer-0.1.47

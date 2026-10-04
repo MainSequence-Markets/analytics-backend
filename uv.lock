@@ -1757,7 +1757,7 @@ dependencies = [
     { name = "xlrd" },
 ]
 wheels = [
-    { filename = "valmer_connectors-0.1.47-py3-none-any.whl", hash = "sha256:2be6b9f4a4af1bf508a529c4f5e5db3d0ac085cfb20363b3c86bd115756f6ab9" },
+    { filename = "valmer_connectors-0.1.47-py3-none-any.whl", hash = "sha256:2b8ef51d729033e1fe7ae0ae45bf31e92aa41804019ffe81a9d12f0ef63adb73" },
 ]
 
 [package.metadata]

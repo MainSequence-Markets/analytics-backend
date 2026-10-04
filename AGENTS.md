@@ -13,6 +13,13 @@ Security and Index Studio. Weekly fund extraction and update-state APIs belong t
 
 - `api/app` holds the routes, contracts, services and transport. Reusable analytics live in
   `src/marketsanalytics`.
+- `create_app()` in `api/app/main.py` installs the SDK request identity
+  (`install_request_identity`) exactly once; the platform launcher refuses to serve the app
+  without it. Every route requires an authenticated caller and the release declares no public
+  ingress. A handler that needs the caller uses `User.get_logged_user()`; never read identity
+  headers or treat the process's SDK session as the caller. The vendored SDK 9.0.6
+  `api_surfaces` skill predates this integration (it still says no SDK setup is needed), so
+  follow [Authentication](docs/api/analytics_api.md#authentication).
 - Governed reads compile through ms-markets with `data_source_uid` left as `None`, so the
   DataSource and SQL dialect come from the MetaTables API runtime. Do not configure an explicit
   DataSource.
@@ -27,7 +34,8 @@ Security and Index Studio. Weekly fund extraction and update-state APIs belong t
 - The API reads through the Environment's hosted MetaTables API, locally too. MetaTables client
   0.1.20 needs that API on 0.1.19 or later; check it before a push as
   [Deployment](docs/api/analytics_api.md#deployment) describes.
-- The test suite runs offline: it stubs MetaTables execution and never calls the platform.
+- The test suite runs offline: it stubs MetaTables execution and caller authentication and never
+  calls the platform.
 - Verify with `.venv/bin/ruff check --select F,I api src/marketsanalytics tests` and
   `.venv/bin/pytest -q`.
 

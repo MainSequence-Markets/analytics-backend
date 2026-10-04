@@ -1,3 +1,8 @@
+"""Markets Analytics FastAPI application.
+
+The FastAPI release serves ``app`` from this module (resource path ``api/app/main.py``).
+"""
+
 from __future__ import annotations
 
 import importlib.metadata
@@ -25,19 +30,39 @@ from api.app.routers.portfolio_analytics_holdings import (
 from api.app.routers.single_security import (
     router as single_security_router,
 )
-
-app = FastAPI(
-    title="Markets Analytics API",
-    version="0.1.0",
-)
+from mainsequence.server.fastapi import install_request_identity
 
 
-@app.get("/", operation_id="analyticsApiRoot")
+def create_app() -> FastAPI:
+    """Build the API and install the Main Sequence request identity exactly once.
+
+    Every route requires an authenticated caller: the release declares no public ingress.
+    Deployed, the SDK verifies the platform's signed caller assertion; run locally without
+    hosted deployment markers, it validates the request's own Bearer token against
+    ``MAINSEQUENCE_ENDPOINT``. The platform launcher refuses to serve an app without this
+    integration. Each call returns a new application, so tests can build one per environment.
+    """
+
+    application = FastAPI(
+        title="Markets Analytics API",
+        version="0.1.0",
+    )
+    application.add_api_route("/", root, methods=["GET"], operation_id="analyticsApiRoot")
+    application.add_api_route("/health", health, methods=["GET"], operation_id="analyticsApiHealth")
+    application.include_router(command_center_contract_router)
+    application.include_router(portfolio_analytics_router)
+    application.include_router(portfolio_analytics_holdings_router)
+    application.include_router(fixed_income_analytics_router)
+    application.include_router(single_security_router)
+    application.include_router(index_studio_router)
+    install_request_identity(application)
+    return application
+
+
 def root() -> dict[str, str]:
     return {"message": "Markets Analytics API"}
 
 
-@app.get("/health", operation_id="analyticsApiHealth")
 def health() -> dict[str, object]:
     return {
         "status": "ok",
@@ -48,16 +73,11 @@ def health() -> dict[str, object]:
     }
 
 
-app.include_router(command_center_contract_router)
-app.include_router(portfolio_analytics_router)
-app.include_router(portfolio_analytics_holdings_router)
-app.include_router(fixed_income_analytics_router)
-app.include_router(single_security_router)
-app.include_router(index_studio_router)
-
-
 def _version(distribution: str) -> str | None:
     try:
         return importlib.metadata.version(distribution)
     except importlib.metadata.PackageNotFoundError:
         return None
+
+
+app = create_app()

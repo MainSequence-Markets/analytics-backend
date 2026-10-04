@@ -48,11 +48,45 @@ stage attach once per process and expose progress through
 The Command Center connection contract is available at
 `/.well-known/command-center/connection-contract`.
 
+## Authentication
+
+`api/app/main.py` builds the application in `create_app()`, which installs the Main Sequence
+request identity once with `mainsequence.server.fastapi.install_request_identity(app)`. The
+FastAPI release serves the module's `app` (resource path `api/app/main.py`). The platform
+launcher refuses to start an app without the integration: the new revision fails with
+"Application request identity is not installed" while the previous one keeps serving.
+
+Every route requires an authenticated caller, including `/`, `/health`, `/openapi.json`, `/docs`
+and the Command Center connection contract. The release declares no public ingress, so the
+integration declares an empty `public_ingress`, matching the deployment's
+`FASTAPI_PUBLIC_INGRESS`. Platform readiness uses the launcher's own `/ms-health-deployment`,
+which is answered outside the application.
+
+- Deployed, the integration verifies the platform-signed caller assertion against the trust
+  configuration that Django projects into the pod. Identity headers such as `X-User-UID` never
+  replace it. A missing or invalid assertion gets 401; unavailable caller keys give 503.
+- Run locally without hosted deployment markers, it validates the request's own
+  `Authorization: Bearer` token against `$MAINSEQUENCE_ENDPOINT/api/v1/users/me/`: 401 without a
+  valid token, 503 when that backend cannot answer.
+
+No route needs the caller's identity today. The API applies no per-user authorization, and its
+reads and writes use the process's own SDK session. A handler that needs the caller calls
+`mainsequence.client.User.get_logged_user()`; new code does not read `request.state.user` or
+identity headers, and never treats the process's account
+(`User.get_authenticated_user_details()`) as the caller.
+
 ## Local Run
 
 ```bash
 .venv/bin/python -m uvicorn api.app.main:app \
   --host 127.0.0.1 --port 2030 --reload --reload-dir api --reload-dir src
+```
+
+The process needs `MAINSEQUENCE_ENDPOINT`, and every request needs the caller's token for that
+backend, for example from a signed-in CLI session:
+
+```bash
+curl -H "Authorization: Bearer $(.venv/bin/mainsequence auth token)" http://127.0.0.1:2030/health
 ```
 
 ## Verification
@@ -64,6 +98,14 @@ The Command Center connection contract is available at
 
 The OpenAPI document must include the four analytics route families and must not include
 `/workspace/data-operations`.
+
+`tests/test_request_identity.py` covers the request identity declaration, caller resolution and
+rejection, offline. Its last test runs the launcher's own `require_request_identity` check and is
+skipped unless PodDeploymentOrchestrator is importable:
+
+```bash
+PYTHONPATH=<PodDeploymentOrchestrator checkout>/src .venv/bin/pytest -q tests/test_request_identity.py
+```
 
 ## Deployment
 

@@ -61,15 +61,15 @@ def test_openapi_exposes_browser_application_routes() -> None:
     )
 
 
-def test_main_app_health() -> None:
-    with TestClient(api_main.app) as client:
+def test_main_app_health(local_caller) -> None:
+    with TestClient(api_main.app, headers=local_caller.headers) as client:
         response = client.get("/health")
 
         assert response.status_code == 200
         assert response.json()["service"] == "markets-analytics-api"
 
 
-def test_main_app_startup_does_not_start_runtime_warmup(monkeypatch) -> None:
+def test_main_app_startup_does_not_start_runtime_warmup(monkeypatch, local_caller) -> None:
     calls = []
     monkeypatch.setattr(
         api_dependencies,
@@ -77,7 +77,7 @@ def test_main_app_startup_does_not_start_runtime_warmup(monkeypatch) -> None:
         lambda: calls.append(True),
     )
 
-    with TestClient(api_main.app) as client:
+    with TestClient(api_main.app, headers=local_caller.headers) as client:
         response = client.get("/")
 
     assert response.status_code == 200

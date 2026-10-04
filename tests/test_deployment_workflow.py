@@ -51,6 +51,14 @@ def test_the_workflow_deploys_only_the_fastapi_release() -> None:
     assert resource["spec"]["automatic_deployment"] is True
 
 
+def test_the_release_declares_no_public_ingress() -> None:
+    # Every route requires an authenticated caller. The app's request identity declares the
+    # deployment's FASTAPI_PUBLIC_INGRESS, which is empty while this declaration has none.
+    [resource] = _workflow()["resources"]
+
+    assert "public_ingress" not in resource["spec"]
+
+
 def test_the_workflow_has_no_migration_job_or_execution_graph() -> None:
     workflow = _workflow()
 

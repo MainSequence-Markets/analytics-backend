@@ -37,6 +37,18 @@ Use the VS Code configuration **FastAPI: Markets Analytics (2030)** or run:
   --host 127.0.0.1 --port 2030 --reload --reload-dir api --reload-dir src
 ```
 
+Every request needs the caller's own Main Sequence token. Run locally, the API validates the
+`Authorization: Bearer` header against `$MAINSEQUENCE_ENDPOINT/api/v1/users/me/`, so the process
+needs `MAINSEQUENCE_ENDPOINT` (the VS Code configuration reads it from `.env`). Without a valid
+token a request gets 401; when that backend cannot answer, 503. With a signed-in CLI session for
+the same endpoint:
+
+```bash
+curl -H "Authorization: Bearer $(.venv/bin/mainsequence auth token)" http://127.0.0.1:2030/health
+```
+
+See [Authentication](docs/api/analytics_api.md#authentication).
+
 Locally as when deployed, the API reads through the MetaTables API deployed in the Main Sequence
 Environment that the SDK session selects; it never calls `configure_local_client()`. MetaTables
 client 0.1.20 needs that API on 0.1.19 or later: it rejects the `/runtime-context/` response of

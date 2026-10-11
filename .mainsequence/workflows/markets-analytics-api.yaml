@@ -1,11 +1,28 @@
-api_version: 2.1.0
+api_version: "2.3.0"
 name: markets-analytics-api
 resources:
   - key: markets-analytics-api
-    kind: resource_release
+    kind: fastapi
+    access:
+      branches:
+        # Every table is read through the Environment's MetaTables API.
+        - repository: MetaTables
+          level: view
+        # The deployments that own and migrate the tables this API reads.
+        - repository: MainSequenceMarkets
+          level: view
+        - repository: valmer-connectors
+          level: view
     spec:
-      release_kind: fastapi
-      resource_uid: "92d27d2c-dac1-48b2-92b0-a536b177ab07"
+      source_path: api/app/main.py
       automatic_deployment: true
       cors_allowed_origins:
         - "https://*.site-dev.main-sequence.app"
+
+# This is the repository's only workflow file. The file path and the key are the
+# release's identity: renaming either deletes the release on the next push and
+# creates one with a new UID and URL. There is no migration Job and no execution
+# graph because the repository owns no tables: the MainSequenceMarkets and
+# valmer-connectors deployments migrate the tables this API reads. Table access
+# is granted in MetaTables, not here: the API's workload User needs Reader on
+# the namespaces it reads.

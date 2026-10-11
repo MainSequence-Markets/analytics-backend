@@ -1,8 +1,11 @@
 """The single deployment workflow declares only the Markets Analytics API.
 
 The file path and the resource key are the release's identity: renaming either
-deletes the release on the next push and creates a new one with a new UID and
-URL, so these tests pin both.
+deletes the release on the next push and creates one with a new UID and URL, so
+these tests pin both. The declaration uses workflow API 2.3.0 (`kind: fastapi`
+with a `source_path`), which keeps the release that the legacy 2.1.0
+`resource_release` declaration owned under the same file and key, as long as
+`source_path` names the same module that release serves.
 
 The repository owns no MetaTables migration provider. The API reads ms-markets
 and Valmer tables, whose own deployments migrate those schemas, so the workflow
@@ -13,6 +16,7 @@ API deploy wait on it, and update these tests.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import yaml
@@ -20,6 +24,23 @@ import yaml
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW_DIRECTORY = REPOSITORY_ROOT / ".mainsequence" / "workflows"
 WORKFLOW_PATH = WORKFLOW_DIRECTORY / "markets-analytics-api.yaml"
+# The module that builds the served `app`; the existing release serves this path.
+API_SOURCE_PATH = "api/app/main.py"
+# Exact platform repository names, case included. Each has one branch per Environment.
+DECLARED_BRANCH_ACCESS = [
+    {"repository": "MetaTables", "level": "view"},
+    {"repository": "MainSequenceMarkets", "level": "view"},
+    {"repository": "valmer-connectors", "level": "view"},
+]
+# Current workflow YAML is UID-free; 2.3.0 rejects these legacy identity fields.
+LEGACY_IDENTITY_FIELDS = (
+    "release_kind",
+    "resource_uid",
+    "related_image_uid",
+    "code_repository_branch_uid",
+    "resource_release_uid",
+    "uid",
+)
 # Providers owned by the ms-markets and Valmer deployments, including the
 # ms-markets compatibility alias. Only their own migration Jobs apply them.
 FOREIGN_MIGRATION_PROVIDERS = (
@@ -27,6 +48,7 @@ FOREIGN_MIGRATION_PROVIDERS = (
     "msm.migrations:migration",
     "valmer_connectors.migrations:migration",
 )
+UID_PATTERN = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
 
 
 def _workflow() -> dict:
@@ -42,13 +64,43 @@ def test_the_api_workflow_is_the_repository_s_only_workflow_file() -> None:
 def test_the_workflow_deploys_only_the_fastapi_release() -> None:
     workflow = _workflow()
 
-    assert workflow["api_version"] == "2.1.0"
+    assert workflow["api_version"] == "2.3.0"
     assert workflow["name"] == "markets-analytics-api"
     [resource] = workflow["resources"]
     assert resource["key"] == "markets-analytics-api"
-    assert resource["kind"] == "resource_release"
-    assert resource["spec"]["release_kind"] == "fastapi"
+    assert resource["kind"] == "fastapi"
+    assert resource["spec"]["source_path"] == API_SOURCE_PATH
     assert resource["spec"]["automatic_deployment"] is True
+    assert resource["spec"]["cors_allowed_origins"] == ["https://*.site-dev.main-sequence.app"]
+
+
+def test_the_source_path_is_the_module_that_builds_the_served_app() -> None:
+    source = (REPOSITORY_ROOT / API_SOURCE_PATH).read_text(encoding="utf-8")
+
+    assert re.search(r"^app = create_app\(\)$", source, re.MULTILINE)
+
+
+def test_the_declaration_carries_no_uid_or_legacy_identity_field() -> None:
+    [resource] = _workflow()["resources"]
+
+    assert [name for name in LEGACY_IDENTITY_FIELDS if name in resource["spec"]] == []
+    assert "uid" not in resource
+    assert UID_PATTERN.findall(WORKFLOW_PATH.read_text(encoding="utf-8")) == []
+
+
+def test_the_api_declares_view_on_the_branches_whose_tables_it_reads() -> None:
+    [resource] = _workflow()["resources"]
+
+    # Table access itself is granted in MetaTables: the workload User needs Reader on the
+    # namespaces. No other access is declared.
+    assert resource["access"] == {"branches": DECLARED_BRANCH_ACCESS}
+
+
+def test_the_api_neither_acts_for_its_requester_nor_serves_mcp() -> None:
+    [resource] = _workflow()["resources"]
+
+    assert "acts_for_requester" not in resource
+    assert resource["spec"].get("mcp_enabled", False) is False
 
 
 def test_the_release_declares_no_public_ingress() -> None:
@@ -64,6 +116,12 @@ def test_the_workflow_has_no_migration_job_or_execution_graph() -> None:
 
     assert "execution" not in workflow
     assert [resource for resource in workflow["resources"] if resource["kind"] == "job"] == []
+
+
+def test_the_workflow_names_no_local_endpoint() -> None:
+    text = WORKFLOW_PATH.read_text(encoding="utf-8")
+
+    assert re.findall(r"localhost|127\.0\.0\.1|\[::1\]", text) == []
 
 
 def test_no_repository_code_applies_the_ms_markets_or_valmer_providers() -> None:

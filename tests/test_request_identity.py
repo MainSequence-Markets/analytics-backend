@@ -5,6 +5,12 @@ The platform launcher (PodDeploymentOrchestrator) serves a FastAPI app only when
 the deployment requires (``assertion`` when hosted, ``local`` otherwise) and with the deployment's
 exact public ingress. The release declares no public ingress, so every route requires a caller.
 No route needs the caller's identity today; a handler that does calls ``User.get_logged_user()``.
+
+The platform-signed assertion also states the caller's facts: its sorted active Team UIDs
+(``team_uids``) and whether it is an admin of the application's Organization
+(``is_organization_admin``). A requester-bound call carries the same facts for the person it works
+for in ``requester``. Since mainsequence 9.0.18 an assertion without the facts, or with any other
+claim, is rejected, so the simulated platform below signs them.
 """
 
 from __future__ import annotations
@@ -14,7 +20,8 @@ import os
 import re
 import time
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import Any
 from unittest.mock import Mock
 
 import jwt
@@ -50,15 +57,29 @@ HOSTED_ENVIRONMENT = {
 }
 
 
+def _team_uids(count: int = 2) -> list[str]:
+    return sorted(str(uuid.uuid4()) for _ in range(count))
+
+
 @dataclass
 class HostedDeployment:
-    """The platform's caller-signing key and the user it vouches for."""
+    """The platform's caller-signing key, the user it vouches for and the facts it signs."""
 
     key: ed25519.Ed25519PrivateKey
     key_discovery: Mock
     caller_uid: str
+    # What the platform states about the caller: its active Team UIDs, sorted, and whether it is
+    # an admin of the application's Organization.
+    team_uids: list[str] = field(default_factory=_team_uids)
+    is_organization_admin: bool = False
 
-    def assertion(self, *, key: ed25519.Ed25519PrivateKey | None = None, **claims) -> str:
+    def assertion(
+        self,
+        *,
+        key: ed25519.Ed25519PrivateKey | None = None,
+        without: tuple[str, ...] = (),
+        **claims,
+    ) -> str:
         now = int(time.time())
         payload = {
             "iss": ISSUER,
@@ -66,11 +87,15 @@ class HostedDeployment:
             "sub": self.caller_uid,
             "resource_release_uid": RELEASE_UID,
             "organization_environment_uid": ENVIRONMENT_UID,
+            "team_uids": self.team_uids,
+            "is_organization_admin": self.is_organization_admin,
             "iat": now,
             "nbf": now,
             "exp": now + 120,
             **claims,
         }
+        for name in without:
+            del payload[name]
         return jwt.encode(
             payload,
             key or self.key,
@@ -80,6 +105,12 @@ class HostedDeployment:
 
     def headers(self, **claims) -> dict[str, str]:
         return {ASSERTION_HEADER: self.assertion(**claims)}
+
+
+def requester(user_uid: str, *, team_uids: list[str] | None = None) -> dict[str, Any]:
+    """The person a requester-bound call works for, with the facts the platform signs for them."""
+
+    return {"sub": user_uid, "team_uids": team_uids or [], "is_organization_admin": False}
 
 
 @pytest.fixture
@@ -125,12 +156,16 @@ def _app_with_caller_probe() -> tuple[FastAPI, list[str]]:
     reached: list[str] = []
 
     @app.get("/test-only/caller")
-    def caller(request: Request) -> dict[str, str | None]:
+    def caller(request: Request) -> dict[str, Any]:
         user = User.get_logged_user()
+        requester = User.get_requester()
         reached.append(user.uid)
         return {
             "uid": user.uid,
             "username": user.username,
+            "team_uids": list(user.team_uids),
+            "is_organization_admin": user.is_organization_admin,
+            "requester": None if requester is None else requester.model_dump(mode="json"),
             "state_uid": request.state.user_uid,
             "authorization": request.headers.get("authorization"),
         }
@@ -223,6 +258,9 @@ def test_a_signed_caller_is_the_logged_user(hosted) -> None:
     assert response.json() == {
         "uid": hosted.caller_uid,
         "username": None,
+        "team_uids": hosted.team_uids,
+        "is_organization_admin": False,
+        "requester": None,
         "state_uid": hosted.caller_uid,
         "authorization": None,
     }
@@ -231,6 +269,26 @@ def test_a_signed_caller_is_the_logged_user(hosted) -> None:
     assert health.json()["service"] == "markets-analytics-api"
     with pytest.raises(RequestIdentityError):
         User.get_logged_user()
+
+
+def test_a_requester_bound_call_is_served_as_its_caller(hosted) -> None:
+    # An application calling for a person stays the logged user. The person, with the person's
+    # own facts, is only the requester; no route reads it today.
+    app, reached = _app_with_caller_probe()
+    person = requester(OTHER_UID, team_uids=_team_uids(1))
+
+    response = TestClient(app).get("/test-only/caller", headers=hosted.headers(requester=person))
+
+    assert response.status_code == 200
+    assert response.json()["uid"] == hosted.caller_uid
+    assert response.json()["team_uids"] == hosted.team_uids
+    assert response.json()["requester"] == {
+        "uid": OTHER_UID,
+        "username": None,
+        "team_uids": person["team_uids"],
+        "is_organization_admin": False,
+    }
+    assert reached == [hosted.caller_uid]
 
 
 def _expired(deployment: HostedDeployment) -> dict[str, str]:
@@ -255,6 +313,20 @@ REJECTED_HOSTED_REQUESTS = {
         key=ed25519.Ed25519PrivateKey.generate()
     ),
     "lifetime over five minutes": lambda deployment: deployment.headers(exp=int(time.time()) + 600),
+    "assertion without the caller's facts": lambda deployment: deployment.headers(
+        without=("team_uids", "is_organization_admin")
+    ),
+    "team uids that are not a list": lambda deployment: deployment.headers(
+        team_uids=deployment.team_uids[0]
+    ),
+    "unsorted team uids": lambda deployment: deployment.headers(
+        team_uids=sorted(deployment.team_uids, reverse=True)
+    ),
+    "non-boolean admin flag": lambda deployment: deployment.headers(is_organization_admin="false"),
+    "requester without the person's facts": lambda deployment: deployment.headers(
+        requester={"sub": OTHER_UID}
+    ),
+    "assertion with an unexpected claim": lambda deployment: deployment.headers(scope="admin"),
     "duplicated assertion": lambda deployment: [
         (ASSERTION_HEADER, deployment.assertion()),
         (ASSERTION_HEADER, deployment.assertion()),
@@ -299,11 +371,14 @@ def test_a_local_bearer_caller_is_the_logged_user(local_caller) -> None:
 
     response = TestClient(app).get("/test-only/caller", headers=local_caller.headers)
 
-    # The handler sees the caller, not the credential.
+    # The handler sees the caller, not the credential. Local mode carries no caller facts.
     assert response.status_code == 200
     assert response.json() == {
         "uid": local_caller.uid,
         "username": local_caller.username,
+        "team_uids": [],
+        "is_organization_admin": False,
+        "requester": None,
         "state_uid": local_caller.uid,
         "authorization": None,
     }

@@ -1,7 +1,7 @@
 schema=1
 library_name=mainsequence-metatable
 namespace=metatables
-pinned_version=0.1.34
-skills_path=metatables/_client_skills
-copied_at_utc=2026-10-11T21:53:07Z
+pinned_version=0.1.35
+skills_path=/Users/jose/mainsequence-dev/main-sequence-workbench/projects/marketsanalytics-65f725f4-6547-47a7-b2d6-2eee6daa897c/.venv/lib/python3.13/site-packages/metatables/_client_skills
+copied_at_utc=2026-10-14T13:54:46Z
 command=metatables copy-metatables-skills

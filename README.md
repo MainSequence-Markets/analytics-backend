@@ -52,7 +52,7 @@ See [Authentication](docs/api/analytics_api.md#authentication).
 
 Locally as when deployed, the API reads through the MetaTables API deployed in the Main Sequence
 Environment that the SDK session selects; it never calls `configure_local_client()`. MetaTables
-releases its API and clients together, so that API must run 0.1.34 or later, the client's
+releases its API and clients together, so that API must run 0.1.35 or later, the client's
 release. Every read runs as the process's own identity, not the caller's: locally the signed-in
 developer, deployed the release's workload User. That identity needs Reader on the MetaTables
 namespaces the API reads (see [Deploy](#deploy)).
@@ -75,7 +75,7 @@ person who manages the release and holds view on those branches.
 
 Push only after:
 
-- the Environment's MetaTables API runs 0.1.34 or later (see [Run](#run));
+- the Environment's MetaTables API runs 0.1.35 or later (see [Run](#run));
 - its Markets deployment runs ms-markets 2.2.10 and its Valmer deployment runs the release the
   vendored wheel was built from, each with its migration applied;
 - the release's workload User has Reader on the `mainsequence.markets` and `valmer_connectors`

@@ -32,7 +32,7 @@ Security and Index Studio. Weekly fund extraction and update-state APIs belong t
   own identity: deployed, the release's workload User. That User needs Reader on the
   `mainsequence.markets` and `valmer_connectors` namespaces, and Index Studio's writes need
   Writer on the ms-markets Index formula tables; grants are made in MetaTables, never in the
-  workflow file. That API must run 0.1.34 or later, the client's release. See
+  workflow file. That API must run 0.1.35 or later, the client's release. See
   [Deployment](docs/api/analytics_api.md#deployment).
 - The test suite runs offline: it stubs MetaTables execution and caller authentication and never
   calls the platform.

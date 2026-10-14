@@ -161,8 +161,8 @@ MetaTables API. It does not act for its requester (the declaration sets no `acts
 
 Push only after:
 
-- the Environment's MetaTables API runs 0.1.34 or later. MetaTables releases its API and clients
-  together, and this API uses the 0.1.34 client. That client ignores unknown `/runtime-context/`
+- the Environment's MetaTables API runs 0.1.35 or later. MetaTables releases its API and clients
+  together, and this API uses the 0.1.35 client. That client ignores unknown `/runtime-context/`
   fields, so the 0.1.20 client's failure against older APIs
   ([MetaTables #33](https://github.com/mainsequence-projects/MetaTables/issues/33)) no longer
   applies;

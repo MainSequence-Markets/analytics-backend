@@ -793,7 +793,7 @@ dev = [
 requires-dist = [
     { name = "fastapi", specifier = ">=0.110,<1" },
     { name = "mainsequence", specifier = ">=9.0.24,<10" },
-    { name = "mainsequence-metatable", specifier = ">=0.1.35,<0.2" },
+    { name = "mainsequence-metatable", specifier = ">=0.1.34,<0.2" },
     { name = "ms-markets", extras = ["portfolios"], specifier = "==2.2.10" },
     { name = "uvicorn", specifier = ">=0.29,<1" },
     { name = "valmer-connectors", path = "vendor/valmer_connectors-0.1.48-py3-none-any.whl" },

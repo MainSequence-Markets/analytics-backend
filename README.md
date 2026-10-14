@@ -14,7 +14,7 @@ Studio. Weekly fund extraction and update-state APIs are owned by the separate
 uv sync
 ```
 
-The project requires the Main Sequence SDK 9.0.22 or later (`mainsequence`), the MetaTables
+The project requires the Main Sequence SDK 9.0.24 or later (`mainsequence`), the MetaTables
 client 0.1.34 or later (`mainsequence-metatable`, imported as `metatables`) and exactly
 `ms-markets[portfolios]` 2.2.10, the release the Environment's Markets deployment runs. Its
 `msm.api.http` module provides the `core.tabular_frame@v1` response models, which since 2.2.5

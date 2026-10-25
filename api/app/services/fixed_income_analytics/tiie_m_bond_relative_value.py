@@ -40,6 +40,7 @@ from src.marketsanalytics.fixed_income.tiie_m_bond_relative_value import (
     build_tiie_m_bond_relative_value,
 )
 from src.marketsanalytics.local_ms_markets.curve_data import (
+    binding_storage_table_uid,
     discount_curve_data_interface,
     latest_discount_curve_observations,
 )
@@ -67,7 +68,7 @@ def tiie_m_bond_relative_value(
         role_key="tiie_m_bond_relative_value_benchmark",
         curve_identifier=TIIE_CURVE_IDENTIFIER,
         market_data_set=request.market_data_set,
-        curve_storage_table_uid=str(getattr(source_binding, "data_node_uid", "") or ""),
+        curve_storage_table_uid=binding_storage_table_uid(source_binding),
         curve_storage_table_identifier=getattr(source_binding, "storage_table_identifier", None),
         effective_curve_date=curve_effective_time,
         curve_observation=dict(observation),
@@ -198,7 +199,7 @@ def _source_context(
         "curve_identifier": TIIE_CURVE_IDENTIFIER,
         "curve_effective_date": curve_effective_time.date().isoformat(),
         "market_data_set": request.market_data_set,
-        "curve_storage_table_uid": str(getattr(source_binding, "data_node_uid", "") or ""),
+        "curve_storage_table_uid": binding_storage_table_uid(source_binding),
         "curve_storage_table_identifier": getattr(source_binding, "storage_table_identifier", None),
         "m_bond_query_limit": M_BOND_QUERY_LIMIT,
         "available_m_bonds": len(analysis.relative_value),

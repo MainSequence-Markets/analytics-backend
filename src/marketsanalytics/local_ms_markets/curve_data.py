@@ -10,6 +10,24 @@ from typing import Any
 import pandas as pd
 
 
+def binding_storage_table_uid(binding: Any) -> str:
+    """Return the storage-table uid a pricing market-data binding points at, or ``""``.
+
+    ms-markets 3.0 renamed the binding field ``data_node_uid`` to ``storage_table_uid``;
+    3.x keeps the old name as a deprecated alias and 4.0 removes it. Reading the new name
+    first works on 2.x, 3.x and 4.x, where a ``getattr`` default on the old name would
+    silently return ``""`` under 4.0.
+    """
+
+    if binding is None:
+        return ""
+    for field_name in ("storage_table_uid", "data_node_uid"):
+        value = getattr(binding, field_name, None)
+        if value not in (None, ""):
+            return str(value)
+    return ""
+
+
 def discount_curve_data_interface(source_binding: Any) -> Any:
     """Reuse attached curve storage when it matches the selected source binding."""
 

@@ -57,6 +57,7 @@ from src.marketsanalytics.curve_analytics.scenarios import (
     curve_nodes_table,
 )
 from src.marketsanalytics.local_ms_markets.curve_data import (
+    binding_storage_table_uid,
     discount_curve_data_interface,
     latest_discount_curve_observations,
 )
@@ -2153,7 +2154,7 @@ def _resolve_additional_curves(
                 curve_table_source=getattr(curve, "source", None),
                 curve_building_details=details,
                 market_data_set=market_data_set,
-                curve_storage_table_uid=str(getattr(source_binding, "data_node_uid", "") or ""),
+                curve_storage_table_uid=binding_storage_table_uid(source_binding),
                 curve_storage_table_identifier=getattr(
                     source_binding,
                     "storage_table_identifier",
@@ -2350,7 +2351,7 @@ def _resolved_curve_from_context(
     )
     resolved.market_data_set = str(pricing_context.market_data_set or market_data_set)
     resolved.market_data_set_binding_uid = str(getattr(source_binding, "uid", "") or "")
-    resolved.curve_storage_table_uid = str(getattr(source_binding, "data_node_uid", "") or "")
+    resolved.curve_storage_table_uid = binding_storage_table_uid(source_binding)
     resolved.curve_storage_table_identifier = getattr(
         source_binding,
         "storage_table_identifier",

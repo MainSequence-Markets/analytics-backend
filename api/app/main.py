@@ -31,6 +31,7 @@ from api.app.routers.single_security import (
     router as single_security_router,
 )
 from mainsequence.server.fastapi import install_request_identity
+from src.marketsanalytics.platform.markets_api import use_markets_api
 
 
 def create_app() -> FastAPI:
@@ -41,8 +42,13 @@ def create_app() -> FastAPI:
     hosted deployment markers, it validates the request's own Bearer token against
     ``MAINSEQUENCE_ENDPOINT``. The platform launcher refuses to serve an app without this
     integration. Each call returns a new application, so tests can build one per environment.
+
+    This is also the process's composition root for Markets (ms-markets ADR 0047): it selects
+    the Markets API as the backend of every ``msm.api`` row call. The API is found on the
+    first row call, so building the application never contacts it.
     """
 
+    use_markets_api()
     application = FastAPI(
         title="Markets Analytics API",
         version="0.1.0",

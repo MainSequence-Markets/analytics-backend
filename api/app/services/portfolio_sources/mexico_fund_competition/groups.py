@@ -1,11 +1,15 @@
-"""Portfolio group and portfolio selection services."""
+"""Portfolio group and portfolio selection services.
+
+Groups, memberships and portfolios are Markets registries, read through the Markets API with
+set-based ``msm.api`` row calls (ms-markets ADR 0047): one call per filter, uid batches of at
+most ``ROW_BATCH_SIZE``, and the joins done here in memory. No statement is built on a Markets
+table.
+"""
 
 from __future__ import annotations
 
 import uuid
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import replace
-from threading import Lock
 from typing import Any
 
 import pandas as pd
@@ -16,10 +20,9 @@ from api.app.transport.tabular import (
     field,
     hidden,
 )
+from src.marketsanalytics.platform.markets_api import batched, filter_all
 
-DEFAULT_OPERATION_TIMEOUT = (5.0, 20.0)
-_GROUP_CONTEXT_LOCK = Lock()
-_GROUP_CONTEXT: Any = None
+GROUP_SEARCH_FIELDS = ("display_name", "unique_identifier", "description")
 
 
 def group_label(row: Any) -> str:
@@ -37,11 +40,32 @@ def portfolio_label(row: Any) -> str:
 
 
 def search_groups(query: str = "", *, limit: int = 50) -> pd.DataFrame:
-    """Search groups through a context attached only to PortfolioGroupTable."""
+    """Search groups by name, identifier or description, ordered by display name.
 
-    statement = _portfolio_group_select(query=query, limit=limit)
-    rows = _execute_select(statement, context_row="group_only")
-    return _groups_frame_from_rows(rows)
+    The Markets row API filters one column per ``_contains`` filter, so a text query is one
+    bounded call per searched column; their union is ordered and cut to ``limit`` here.
+    """
+
+    from msm.api.portfolios import PortfolioGroup
+
+    text = str(query or "").strip()
+    limit = int(limit)
+    if not text:
+        rows = PortfolioGroup.filter(limit=limit, order_by="display_name")
+    else:
+        found: dict[str, Any] = {}
+        for column in GROUP_SEARCH_FIELDS:
+            for row in PortfolioGroup.filter(
+                limit=limit,
+                order_by="display_name",
+                **{f"{column}_contains": text},
+            ):
+                found.setdefault(str(row.uid), row)
+        rows = sorted(
+            found.values(),
+            key=lambda row: (str(row.display_name).casefold(), str(row.uid)),
+        )
+    return _groups_frame_from_rows([_group_row(row) for row in rows[:limit]])
 
 
 def selected_groups(group_uids: Sequence[str]) -> pd.DataFrame:
@@ -50,8 +74,7 @@ def selected_groups(group_uids: Sequence[str]) -> pd.DataFrame:
     clean_uids = _uuid_strings(group_uids)
     if not clean_uids:
         return pd.DataFrame(columns=["group_uid", "group", "unique_identifier", "description"])
-    statement = _portfolio_group_by_uid_select(clean_uids)
-    rows = _execute_select(statement, context_row="group_only")
+    rows = [_group_row(row) for row in _groups_by_uid(clean_uids).values()]
     frame = _groups_frame_from_rows(rows).rename(columns={"display_name": "group"})
     requested = pd.DataFrame({"group_uid": clean_uids})
     if frame.empty:
@@ -73,11 +96,10 @@ def selected_portfolios(
             columns=["portfolio_uid", "portfolio", "portfolio_identifier", "group_uid", "group"]
         )
 
-    statement = _selected_portfolios_select(
+    rows = _selected_membership_rows(
         group_uids=clean_group_uids,
         portfolio_uids=clean_portfolio_uids,
     )
-    rows = _execute_select(statement, context_row="portfolio")
     frame = _portfolio_frame_from_rows(rows)
     if frame.empty:
         return frame
@@ -101,11 +123,10 @@ def selected_portfolio_memberships(
         return pd.DataFrame(
             columns=["portfolio_uid", "portfolio", "portfolio_identifier", "group_uid", "group"]
         )
-    statement = _selected_portfolios_select(
+    rows = _selected_membership_rows(
         group_uids=clean_group_uids,
         portfolio_uids=clean_portfolio_uids,
     )
-    rows = _execute_select(statement, context_row="portfolio")
     frame = _portfolio_frame_from_rows(rows)
     if frame.empty:
         return frame
@@ -196,127 +217,81 @@ def selected_portfolios_frame(
     )
 
 
-def _portfolio_group_select(*, query: str = "", limit: int = 50) -> Any:
-    from msm.models import PortfolioGroupTable
-    from sqlalchemy import func, or_, select
-
-    statement = select(
-        PortfolioGroupTable.uid.label("group_uid"),
-        PortfolioGroupTable.unique_identifier.label("unique_identifier"),
-        PortfolioGroupTable.display_name.label("display_name"),
-        PortfolioGroupTable.description.label("description"),
-    )
-    text = str(query or "").strip()
-    if text:
-        needle = text.lower()
-        statement = statement.where(
-            or_(
-                func.lower(PortfolioGroupTable.display_name).contains(needle),
-                func.lower(PortfolioGroupTable.unique_identifier).contains(needle),
-                func.lower(PortfolioGroupTable.description).contains(needle),
-            )
-        )
-    return statement.order_by(PortfolioGroupTable.display_name).limit(int(limit))
-
-
-def _portfolio_group_by_uid_select(group_uids: Sequence[str]) -> Any:
-    from msm.models import PortfolioGroupTable
-    from sqlalchemy import select
-
-    statement = (
-        select(
-            PortfolioGroupTable.uid.label("group_uid"),
-            PortfolioGroupTable.unique_identifier.label("unique_identifier"),
-            PortfolioGroupTable.display_name.label("display_name"),
-            PortfolioGroupTable.description.label("description"),
-        )
-        .where(PortfolioGroupTable.uid.in_([uuid.UUID(value) for value in group_uids]))
-        .order_by(PortfolioGroupTable.display_name)
-    )
-    return statement
-
-
-def _selected_portfolios_select(
+def _selected_membership_rows(
     *,
     group_uids: Sequence[str],
     portfolio_uids: Sequence[str],
-) -> Any:
-    from msm.models import PortfolioGroupMembershipTable, PortfolioGroupTable, PortfolioTable
-    from sqlalchemy import select
-
-    statement = (
-        select(
-            PortfolioTable.uid.label("portfolio_uid"),
-            PortfolioTable.unique_identifier.label("portfolio_identifier"),
-            PortfolioGroupMembershipTable.portfolio_group_uid.label("group_uid"),
-            PortfolioGroupTable.display_name.label("group"),
-        )
-        .select_from(PortfolioTable)
-        .join(
-            PortfolioGroupMembershipTable,
-            PortfolioGroupMembershipTable.portfolio_uid == PortfolioTable.uid,
-        )
-        .join(
-            PortfolioGroupTable,
-            PortfolioGroupTable.uid == PortfolioGroupMembershipTable.portfolio_group_uid,
-        )
-    )
-    if group_uids:
-        statement = statement.where(
-            PortfolioGroupMembershipTable.portfolio_group_uid.in_(
-                [uuid.UUID(value) for value in group_uids]
-            )
-        )
-    if portfolio_uids:
-        statement = statement.where(
-            PortfolioTable.uid.in_([uuid.UUID(value) for value in portfolio_uids])
-        )
-    return statement.order_by(PortfolioTable.unique_identifier, PortfolioGroupTable.display_name)
-
-
-def _portfolio_group_context() -> Any:
-    """Attach the picker table without initializing the global markets runtime."""
-
-    global _GROUP_CONTEXT
-    if _GROUP_CONTEXT is not None:
-        return _GROUP_CONTEXT
-    with _GROUP_CONTEXT_LOCK:
-        if _GROUP_CONTEXT is not None:
-            return _GROUP_CONTEXT
-        from msm.models import PortfolioGroupTable
-        from msm.models.registration import resolve_registered_markets_meta_tables
-        from msm.repositories.base import MarketsRepositoryContext
-
-        resolve_registered_markets_meta_tables(
-            models=[PortfolioGroupTable],
-            timeout=DEFAULT_OPERATION_TIMEOUT,
-        )
-        _GROUP_CONTEXT = MarketsRepositoryContext(timeout=DEFAULT_OPERATION_TIMEOUT)
-        return _GROUP_CONTEXT
-
-
-def _execute_select(
-    statement: Any,
-    *,
-    context_row: str = "portfolio",
-    context: Any | None = None,
 ) -> list[dict[str, Any]]:
-    from msm.api.base import operation_result_rows
-    from msm.api.portfolios import Portfolio, PortfolioGroup
-    from msm.repositories.base import compile_markets_statement, execute_markets_operation
+    """Group-to-portfolio membership rows, joined with their portfolios and groups.
 
-    if context is None and context_row == "group_only":
-        context = _portfolio_group_context()
-    elif context is None:
-        row_class = PortfolioGroup if context_row == "group" else Portfolio
-        context = _context_with_timeout(row_class._active_context())
-    operation = compile_markets_statement(
-        statement,
-        context=context,
-        operation="select",
+    Only portfolios that belong to a group are returned, filtered by the selected groups
+    and portfolios: memberships in one paged filter, then their portfolios and groups in uid
+    batches, joined here in memory.
+    """
+
+    from msm.api.portfolios import PortfolioGroupMembership
+
+    filters: dict[str, Any] = {}
+    if group_uids:
+        filters["portfolio_group_uid__in"] = list(group_uids)
+    if portfolio_uids:
+        filters["portfolio_uid__in"] = list(portfolio_uids)
+    memberships = filter_all(PortfolioGroupMembership.filter, **filters)
+    if not memberships:
+        return []
+    portfolios = _portfolios_by_uid(
+        list(dict.fromkeys(str(row.portfolio_uid) for row in memberships))
     )
-    result = execute_markets_operation(operation, context=context)
-    return [dict(row) for row in operation_result_rows(result)]
+    groups = _groups_by_uid(
+        list(dict.fromkeys(str(row.portfolio_group_uid) for row in memberships))
+    )
+    rows: list[dict[str, Any]] = []
+    for membership in memberships:
+        portfolio = portfolios.get(str(membership.portfolio_uid))
+        group = groups.get(str(membership.portfolio_group_uid))
+        if portfolio is None or group is None:
+            continue
+        rows.append(
+            {
+                "portfolio_uid": str(portfolio.uid),
+                "portfolio_identifier": portfolio.unique_identifier,
+                "group_uid": str(group.uid),
+                "group": group.display_name,
+            }
+        )
+    return sorted(
+        rows,
+        key=lambda row: (str(row["portfolio_identifier"]), str(row["group"] or "")),
+    )
+
+
+def _groups_by_uid(group_uids: Sequence[str]) -> dict[str, Any]:
+    from msm.api.portfolios import PortfolioGroup
+
+    return {
+        str(row.uid): row
+        for batch in batched(group_uids)
+        for row in PortfolioGroup.filter(uid__in=batch, limit=len(batch))
+    }
+
+
+def _portfolios_by_uid(portfolio_uids: Sequence[str]) -> dict[str, Any]:
+    from msm.api.portfolios import Portfolio
+
+    return {
+        str(row.uid): row
+        for batch in batched(portfolio_uids)
+        for row in Portfolio.filter(uid__in=batch, limit=len(batch))
+    }
+
+
+def _group_row(row: Any) -> dict[str, Any]:
+    return {
+        "group_uid": str(row.uid),
+        "unique_identifier": row.unique_identifier,
+        "display_name": row.display_name,
+        "description": row.description,
+    }
 
 
 def _groups_frame_from_rows(rows: Sequence[Mapping[str, Any]]) -> pd.DataFrame:
@@ -373,12 +348,6 @@ def _uuid_strings(values: Iterable[str]) -> list[str]:
         seen.add(normalized)
         out.append(normalized)
     return out
-
-
-def _context_with_timeout(context: Any, timeout: Any = DEFAULT_OPERATION_TIMEOUT) -> Any:
-    if getattr(context, "timeout", None) is not None:
-        return context
-    return replace(context, timeout=timeout)
 
 
 def _get(row: Any, key: str) -> Any:

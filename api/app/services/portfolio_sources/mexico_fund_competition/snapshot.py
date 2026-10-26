@@ -1,4 +1,12 @@
-"""Selection snapshots produced by the Mexico Fund Competition portfolio source."""
+"""Selection snapshots produced by the Mexico Fund Competition portfolio source.
+
+Portfolio values and latest weights are read through the Markets API (ms-markets ADR 0047):
+``GET /portfolio/values/`` and ``GET /portfolio/weights/`` read each portfolio from the
+table the Markets portfolio dataset catalog records for it, so portfolios a provider keeps
+in its own namespace read the same as Markets-owned ones. Asset names and tickers, and
+values requests above the frame's row limit, still read the local Markets runtime
+(``api.app.services.markets_runtime_reads``).
+"""
 
 from __future__ import annotations
 
@@ -15,15 +23,13 @@ from typing import Any
 
 import pandas as pd
 from msm.api.http import TabularFrameResponse
-from msm.services.assets import asset_reference_details
-from msm_portfolios.services import latest_portfolio_weights
-from msm_portfolios.services import portfolio_values as read_portfolio_values
 from valmer_connectors.queries import (
     expand_valmer_asset_detail_alias_frame,
     read_valmer_asset_detail_maturity_fields,
     vector_quotes,
 )
 
+from api.app.services import markets_runtime_reads
 from api.app.services.portfolio_sources.mexico_fund_competition import (
     groups,
 )
@@ -35,9 +41,13 @@ from api.app.transport.tabular import (
     number,
     percent,
 )
+from src.marketsanalytics.platform.markets_api import batched, markets_client
 
-DEFAULT_OPERATION_TIMEOUT = (5.0, 60.0)
 MAX_STORAGE_ROWS = 100_000
+MARKETS_VALUES_FRAME_LIMIT = 5_000
+"""Most rows ``GET /portfolio/values/`` returns; it has no paging."""
+PORTFOLIO_FRAME_BATCH_SIZE = 100
+"""Portfolio uids per values or weights frame request; they travel in the query string."""
 LATEST_WEIGHTS_CACHE_TTL_SECONDS = 2 * 60.0
 LATEST_WEIGHTS_CACHE_MAX_ENTRIES = 32
 LOGGER = logging.getLogger(__name__)
@@ -51,7 +61,8 @@ _LATEST_WEIGHTS_IN_FLIGHT: dict[_LatestWeightsCacheKey, "_InFlightLatestWeights"
 @dataclass
 class _LatestWeightsBundle:
     rows: tuple[dict[str, Any], ...]
-    asset_details: dict[str, dict[str, Any]]
+    # ``None`` until a caller asks for asset detail, which reads the local runtime.
+    asset_details: dict[str, dict[str, Any]] | None = None
 
 
 @dataclass
@@ -151,26 +162,28 @@ def load_latest_weights(
     weights_date: dt.datetime | pd.Timestamp | None = None,
     include_asset_detail: bool = True,
 ) -> pd.DataFrame:
-    """Load latest weight rows for all selected portfolios in one governed query."""
+    """Load the latest weight rows of every selected portfolio through the Markets API."""
 
     portfolio_rows = _portfolio_rows(portfolios)
-    if not portfolio_rows:
+    portfolio_uids = [row["portfolio_uid"] for row in portfolio_rows if row["portfolio_uid"]]
+    if not portfolio_uids:
         return _empty_weights_frame()
-    identifiers = [row["portfolio_identifier"] for row in portfolio_rows]
     bundle = _load_latest_weights_bundle(
-        identifiers,
+        portfolio_uids,
         weights_date=_to_utc_datetime(weights_date),
+        include_asset_detail=include_asset_detail,
     )
     if not bundle.rows:
         return _empty_weights_frame()
 
     portfolio_by_identifier = {row["portfolio_identifier"]: row for row in portfolio_rows}
+    asset_details = (bundle.asset_details or {}) if include_asset_detail else {}
     out_rows: list[dict[str, Any]] = []
     for row in bundle.rows:
         portfolio_identifier = _string_or_none(row.get("portfolio_identifier"))
         portfolio = portfolio_by_identifier.get(str(portfolio_identifier)) or {}
         asset_identifier = _string_or_none(row.get("asset_identifier"))
-        asset = bundle.asset_details.get(str(asset_identifier), {}) if include_asset_detail else {}
+        asset = asset_details.get(str(asset_identifier), {})
         out_rows.append(
             {
                 "portfolio_uid": portfolio.get("portfolio_uid")
@@ -202,13 +215,13 @@ def load_portfolio_values(
     limit: int = 5000,
     order: str = "asc",
 ) -> pd.DataFrame:
-    """Load long portfolio values for all selected portfolios in one governed query."""
+    """Load long portfolio values of every selected portfolio through the Markets API."""
 
     portfolio_rows = _portfolio_rows(portfolios)
     if not portfolio_rows:
         return _empty_values_frame()
     rows = _portfolio_values_rows(
-        [row["portfolio_identifier"] for row in portfolio_rows],
+        portfolio_rows,
         start_date=start_date,
         end_date=end_date,
         limit=limit,
@@ -655,60 +668,73 @@ def errors_frame(
 
 
 def _latest_weights_rows(
-    portfolio_identifiers: Sequence[str],
+    portfolio_uids: Sequence[str],
     *,
     weights_date: dt.datetime | None,
 ) -> list[dict[str, Any]]:
-    rows = latest_portfolio_weights(
-        _non_empty_strings(portfolio_identifiers),
-        weights_date=weights_date,
-        as_of=weights_date is None,
-        executor=_portfolio_service_executor(),
-    )
-    return [_rename_key(dict(row), "time_index", "weights_date") for row in rows]
+    """Each portfolio's latest weights (or its exact ``weights_date`` snapshot).
+
+    ``GET /portfolio/weights/`` reads each portfolio from its catalogued table.
+    """
+
+    client = markets_client()
+    rows: list[dict[str, Any]] = []
+    for batch in batched(_non_empty_strings(portfolio_uids), PORTFOLIO_FRAME_BATCH_SIZE):
+        frame = client.portfolio_weights(
+            batch,
+            weights_date=weights_date,
+            as_of=weights_date is None,
+        )
+        rows.extend(_frame_rows(frame))
+    return [_rename_key(row, "time_index", "weights_date") for row in rows]
 
 
 def _load_latest_weights_bundle(
-    portfolio_identifiers: Sequence[str],
+    portfolio_uids: Sequence[str],
     *,
     weights_date: dt.datetime | None,
+    include_asset_detail: bool = True,
 ) -> _LatestWeightsBundle:
-    key = _latest_weights_cache_key(portfolio_identifiers, weights_date=weights_date)
-    cached = _latest_weights_cache_get(key)
-    if cached is not None:
-        return cached
-
-    in_flight, owner = _claim_latest_weights_in_flight(key)
-    if not owner:
-        return _wait_for_latest_weights_in_flight(in_flight)
-
-    try:
-        rows = _latest_weights_rows(key[0], weights_date=weights_date)
-        asset_details = (
-            _asset_details_by_identifier([row.get("asset_identifier") for row in rows])
-            if rows
-            else {}
-        )
-        bundle = _LatestWeightsBundle(
-            rows=tuple(dict(row) for row in rows),
-            asset_details={
-                str(identifier): dict(details) for identifier, details in asset_details.items()
-            },
-        )
+    key = _latest_weights_cache_key(portfolio_uids, weights_date=weights_date)
+    bundle = _latest_weights_cache_get(key)
+    if bundle is None:
+        in_flight, owner = _claim_latest_weights_in_flight(key)
+        if not owner:
+            bundle = _wait_for_latest_weights_in_flight(in_flight)
+        else:
+            try:
+                rows = _latest_weights_rows(key[0], weights_date=weights_date)
+                bundle = _LatestWeightsBundle(
+                    rows=tuple(dict(row) for row in rows),
+                    asset_details=(
+                        _asset_details_for_rows(rows) if include_asset_detail or not rows else None
+                    ),
+                )
+                _latest_weights_cache_set(key, bundle)
+                _complete_latest_weights_in_flight(key, in_flight, result=bundle)
+                return _copy_latest_weights_bundle(bundle)
+            except BaseException as exc:
+                _complete_latest_weights_in_flight(key, in_flight, error=exc)
+                raise
+    if include_asset_detail and bundle.asset_details is None:
+        bundle = replace(bundle, asset_details=_asset_details_for_rows(bundle.rows))
         _latest_weights_cache_set(key, bundle)
-        _complete_latest_weights_in_flight(key, in_flight, result=bundle)
-        return _copy_latest_weights_bundle(bundle)
-    except BaseException as exc:
-        _complete_latest_weights_in_flight(key, in_flight, error=exc)
-        raise
+    return _copy_latest_weights_bundle(bundle)
+
+
+def _asset_details_for_rows(rows: Sequence[Mapping[str, Any]]) -> dict[str, dict[str, Any]]:
+    if not rows:
+        return {}
+    details = _asset_details_by_identifier([row.get("asset_identifier") for row in rows])
+    return {str(identifier): dict(detail) for identifier, detail in details.items()}
 
 
 def _latest_weights_cache_key(
-    portfolio_identifiers: Sequence[str],
+    portfolio_uids: Sequence[str],
     *,
     weights_date: dt.datetime | None,
 ) -> _LatestWeightsCacheKey:
-    identifiers = tuple(sorted(_non_empty_strings(portfolio_identifiers)))
+    identifiers = tuple(sorted(_non_empty_strings(portfolio_uids)))
     normalized_date = _to_utc_datetime(weights_date)
     return identifiers, normalized_date.isoformat() if normalized_date is not None else None
 
@@ -780,99 +806,107 @@ def _wait_for_latest_weights_in_flight(
 def _copy_latest_weights_bundle(bundle: _LatestWeightsBundle) -> _LatestWeightsBundle:
     return _LatestWeightsBundle(
         rows=tuple(dict(row) for row in bundle.rows),
-        asset_details={
-            str(identifier): dict(details) for identifier, details in bundle.asset_details.items()
-        },
+        asset_details=(
+            None
+            if bundle.asset_details is None
+            else {
+                str(identifier): dict(details)
+                for identifier, details in bundle.asset_details.items()
+            }
+        ),
     )
 
 
 def _asset_details_by_identifier(asset_identifiers: Sequence[Any]) -> dict[str, dict[str, Any]]:
-    rows = asset_reference_details(
-        _non_empty_strings(asset_identifiers),
-        latest_snapshot=True,
-        executor=_asset_service_executor(),
-    )
-    return {
-        str(row.get("asset_identifier")): {
-            "asset_uid": _string_or_none(row.get("asset_uid")),
-            "asset_identifier": _string_or_none(row.get("asset_identifier")),
-            "asset_type": _string_or_none(row.get("asset_type")),
-            "asset_name": _string_or_none(row.get("name")),
-            "asset_ticker": _string_or_none(row.get("ticker")),
-        }
-        for row in rows
-        if row.get("asset_identifier") not in (None, "")
-    }
+    """Asset uid, type, name and ticker, read on the local runtime.
+
+    The Markets API returns asset names and tickers (the latest asset snapshot) for one asset
+    at a time only, so this batch read stays in ``markets_runtime_reads``.
+    """
+
+    identifiers = list(dict.fromkeys(_non_empty_strings(asset_identifiers)))
+    if not identifiers:
+        return {}
+    return markets_runtime_reads.asset_display_details(identifiers)
 
 
 def _portfolio_values_rows(
-    portfolio_identifiers: Sequence[str],
+    portfolio_rows: Sequence[Mapping[str, Any]],
     *,
     start_date: dt.datetime | None,
     end_date: dt.datetime | None,
     limit: int,
     order: str,
 ) -> list[dict[str, Any]]:
-    rows = read_portfolio_values(
-        _non_empty_strings(portfolio_identifiers),
-        start=start_date,
-        end=end_date,
-        limit=min(int(limit), MAX_STORAGE_ROWS),
-        executor=_portfolio_service_executor(),
-    )
+    """Value rows of the selected portfolios, at most ``limit`` of them.
+
+    Up to ``MARKETS_VALUES_FRAME_LIMIT`` rows come from ``GET /portfolio/values/``; each
+    batch returns its first ``limit`` rows in time order, and the merged rows are cut to
+    ``limit`` again here. A larger request still reads the local runtime.
+    """
+
+    limit = min(int(limit), MAX_STORAGE_ROWS)
+    if limit > MARKETS_VALUES_FRAME_LIMIT:
+        rows = markets_runtime_reads.portfolio_values_beyond_frame_limit(
+            _non_empty_strings([row["portfolio_identifier"] for row in portfolio_rows]),
+            start=start_date,
+            end=end_date,
+            limit=limit,
+        )
+    else:
+        client = markets_client()
+        portfolio_uids = _non_empty_strings([row["portfolio_uid"] for row in portfolio_rows])
+        rows = []
+        for batch in batched(portfolio_uids, PORTFOLIO_FRAME_BATCH_SIZE):
+            frame = client.portfolio_values(
+                batch,
+                start_date=start_date,
+                end_date=end_date,
+                order="asc" if order == "asc" else "desc",
+                limit=limit,
+            )
+            rows.extend(_frame_rows(frame))
+        rows.sort(
+            key=lambda row: (
+                _sort_timestamp(row.get("time_index")),
+                str(row.get("portfolio_identifier") or ""),
+            ),
+            reverse=order != "asc",
+        )
+        rows = rows[:limit]
     sorted_rows = sorted(
         [dict(row) for row in rows],
         key=lambda row: str(row.get("portfolio_identifier") or ""),
     )
     return sorted(
         sorted_rows,
-        key=lambda row: pd.Timestamp(row.get("time_index") or pd.NaT),
+        key=lambda row: _sort_timestamp(row.get("time_index")),
         reverse=order != "asc",
     )
 
 
-def _execute_select(
-    statement: Any,
-    *,
-    context_row: str = "portfolio",
-) -> list[dict[str, Any]]:
-    from msm.api.assets import Asset
-    from msm.api.base import operation_result_rows
-    from msm.api.portfolios import Portfolio
-    from msm.repositories.base import (
-        compile_markets_statement,
-        execute_markets_operation,
-    )
+def _frame_rows(frame: Mapping[str, Any] | None) -> list[dict[str, Any]]:
+    """Rows of a ``core.tabular_frame@v1`` payload as mappings keyed by column."""
 
-    row_class = Asset if context_row == "asset" else Portfolio
-    context = _context_with_timeout(row_class._active_context())
-    operation = compile_markets_statement(
-        statement,
-        context=context,
-        operation="select",
-    )
-    result = execute_markets_operation(operation, context=context)
-    return [dict(row) for row in operation_result_rows(result)]
+    if not frame:
+        return []
+    columns = list(frame.get("columns") or [])
+    rows: list[dict[str, Any]] = []
+    for row in frame.get("rows") or []:
+        if isinstance(row, Mapping):
+            rows.append(dict(row))
+        elif isinstance(row, Sequence) and not isinstance(row, str):
+            rows.append(dict(zip(columns, row, strict=False)))
+    return rows
 
 
-def _portfolio_service_executor():
-    def _run(statement: Any) -> list[dict[str, Any]]:
-        return _execute_select(statement, context_row="portfolio")
-
-    return _run
-
-
-def _asset_service_executor():
-    def _run(statement: Any) -> list[dict[str, Any]]:
-        return _execute_select(statement, context_row="asset")
-
-    return _run
-
-
-def _context_with_timeout(context: Any, timeout: Any = DEFAULT_OPERATION_TIMEOUT) -> Any:
-    if getattr(context, "timeout", None) is not None:
-        return context
-    return replace(context, timeout=timeout)
+def _sort_timestamp(value: Any) -> pd.Timestamp:
+    timestamp = pd.Timestamp(value) if not _is_missing(value) else pd.NaT
+    if pd.isna(timestamp):
+        return pd.Timestamp.min.tz_localize("UTC")
+    if timestamp.tzinfo is None:
+        return timestamp.tz_localize("UTC")
+    return timestamp.tz_convert("UTC")
 
 
 def _non_empty_strings(values: Sequence[Any]) -> list[str]:

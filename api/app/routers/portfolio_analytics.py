@@ -1,4 +1,16 @@
-"""Portfolio Analytics application endpoints."""
+"""Portfolio Analytics application endpoints.
+
+Portfolio groups, selection, values and latest weights read Markets through the Markets API
+(ms-markets ADR 0047); they need no local Markets runtime, except for what the Markets API
+cannot serve yet:
+
+- asset names and tickers (``include_asset_detail``) and values requests above the values
+  frame's 5,000 rows wait for the core runtime (``api.app.services.markets_runtime_reads``);
+- the maturity, exposure and diagnostics sections (Valmer quotes and pricing details), the
+  pricing registries and every curve-scenario route (a valuation context of curves,
+  observations and fixings) wait for the pricing runtime and run their row calls on it
+  (``runtime_row_calls``), as before.
+"""
 
 from __future__ import annotations
 
@@ -6,7 +18,8 @@ import logging
 import time
 import traceback
 from collections.abc import Callable
-from typing import Annotated, Any
+from contextlib import nullcontext
+from typing import Annotated, Any, Literal
 
 import pandas as pd
 from fastapi import APIRouter, Body, HTTPException, Query
@@ -46,10 +59,12 @@ from api.app.services.portfolio_sources.mexico_fund_competition import (
 from api.app.transport.tabular import (
     dataframe_to_tabular_frame,
 )
+from src.marketsanalytics.platform.markets_api import runtime_row_calls
 
 router = APIRouter(prefix="/workspace/portfolio-analytics", tags=["portfolio-analytics"])
 LOGGER = logging.getLogger(__name__)
 RUNTIME_RETRY_AFTER_SECONDS = 30
+RuntimeStage = Literal["core", "pricing"]
 
 
 def _log_prepare_route_timing(
@@ -207,6 +222,7 @@ def selected_portfolios(request: PortfolioSelectionRequest) -> TabularFrameRespo
             request.group_uids,
             portfolio_uids=request.portfolio_uids,
         ),
+        runtime=None,
     )
 
 
@@ -223,6 +239,7 @@ def latest_weights(request: PortfolioSelectionRequest) -> TabularFrameResponse:
             portfolio_uids=request.portfolio_uids,
             include_asset_detail=request.include_asset_detail,
         ),
+        runtime="core" if request.include_asset_detail else None,
     )
 
 
@@ -241,6 +258,7 @@ def portfolio_values(request: PortfolioSelectionRequest) -> TabularFrameResponse
             value_end=request.value_end,
             value_row_limit=request.value_row_limit,
         ),
+        runtime=_values_runtime(request.value_row_limit),
     )
 
 
@@ -253,7 +271,7 @@ def quality_counts(request: PortfolioSelectionRequest) -> TabularFrameResponse:
     return _call_frame(
         "qualityCountsFrame",
         lambda: analytics.quality_counts_frame(**request.selection_kwargs()),
-        pricing=True,
+        runtime="pricing",
     )
 
 
@@ -273,6 +291,7 @@ def weights_by_token(request: TokenExposureRequest) -> TabularFrameResponse:
             case_insensitive=request.case_insensitive,
             include_others=request.include_others,
         ),
+        runtime=None,
     )
 
 
@@ -291,7 +310,7 @@ def maturity_buckets(request: MaturityBucketsRequest) -> TabularFrameResponse:
             bucket_days=request.bucket_days,
             valuation_date=request.valuation_date,
         ),
-        pricing=True,
+        runtime="pricing",
     )
 
 
@@ -309,7 +328,7 @@ def missing_maturity_rows(request: MaturityBucketsRequest) -> TabularFrameRespon
             value_end=request.value_end,
             valuation_date=request.valuation_date,
         ),
-        pricing=True,
+        runtime="pricing",
     )
 
 
@@ -330,6 +349,7 @@ def rolling_leaders(request: RollingLeadersRequest) -> TabularFrameResponse:
             windows=request.windows,
             top_n=request.top_n,
         ),
+        runtime=_values_runtime(request.value_row_limit),
     )
 
 
@@ -351,6 +371,7 @@ def correlation(request: CorrelationRequest) -> TabularFrameResponse:
             min_periods=request.min_periods,
             shape=request.shape,
         ),
+        runtime=_values_runtime(request.value_row_limit),
     )
 
 
@@ -363,7 +384,7 @@ def market_data_sets(request: MarketDataSetListRequest) -> TabularFrameResponse:
     return _call_frame(
         "pricingMarketDataSetsFrame",
         lambda: curve_controller.market_data_sets_frame(include_inactive=request.include_inactive),
-        pricing=True,
+        runtime="pricing",
     )
 
 
@@ -379,7 +400,7 @@ def curves_search(request: CurveSearchRequest) -> TabularFrameResponse:
             query=request.query,
             limit=request.limit,
         ),
-        pricing=True,
+        runtime="pricing",
     )
 
 
@@ -403,7 +424,7 @@ def portfolio_curve_links(request: CurveScenarioRequest) -> TabularFrameResponse
             valuation_date=request.valuation_date,
             market_data_set=request.market_data_set,
         ),
-        pricing=True,
+        runtime="pricing",
     )
 
 
@@ -416,7 +437,7 @@ def scenario_line_impacts(request: CurveScenarioRequest) -> TabularFrameResponse
     return _call_frame(
         "curveScenarioLineImpactsFrame",
         lambda: curve_controller.line_impacts_frame(**_curve_kwargs(request)),
-        pricing=True,
+        runtime="pricing",
     )
 
 
@@ -431,7 +452,7 @@ def scenario_portfolio_impacts(
     return _call_frame(
         "curveScenarioPortfolioImpactsFrame",
         lambda: curve_controller.portfolio_impacts_frame(**_curve_kwargs(request)),
-        pricing=True,
+        runtime="pricing",
     )
 
 
@@ -447,30 +468,42 @@ def selection_snapshot(request: PortfolioSnapshotRequest) -> PortfolioSnapshotRe
         needs_pricing = complete or bool(
             requested & {"exposures", "maturity_exposures", "diagnostics"}
         )
-        _require_markets_runtime_for_route(pricing=needs_pricing)
-        selection = snapshot.build_selection_snapshot(
-            group_uids=request.group_uids,
-            portfolio_uids=request.portfolio_uids,
-            value_start=request.value_start,
-            value_end=request.value_end,
-            value_row_limit=request.value_row_limit,
-            include_asset_detail=request.include_asset_detail,
-            include_portfolio_weights=complete
-            or bool(
-                requested
-                & {
-                    "holdings",
-                    "exposures",
-                    "token_exposures",
-                    "maturity_exposures",
-                    "diagnostics",
-                }
-            ),
-            include_portfolio_values=complete
-            or bool(requested & {"performance", "relative", "diagnostics"}),
-            include_maturity_quotes=complete
-            or bool(requested & {"exposures", "maturity_exposures", "diagnostics"}),
+        include_portfolio_weights = complete or bool(
+            requested
+            & {
+                "holdings",
+                "exposures",
+                "token_exposures",
+                "maturity_exposures",
+                "diagnostics",
+            }
         )
+        include_portfolio_values = complete or bool(
+            requested & {"performance", "relative", "diagnostics"}
+        )
+        runtime: RuntimeStage | None = (
+            "pricing"
+            if needs_pricing
+            else "core"
+            if (include_portfolio_weights and request.include_asset_detail)
+            or (include_portfolio_values and _values_runtime(request.value_row_limit))
+            else None
+        )
+        if runtime is not None:
+            _require_markets_runtime_for_route(pricing=runtime == "pricing")
+        with runtime_row_calls() if runtime == "pricing" else nullcontext():
+            selection = snapshot.build_selection_snapshot(
+                group_uids=request.group_uids,
+                portfolio_uids=request.portfolio_uids,
+                value_start=request.value_start,
+                value_end=request.value_end,
+                value_row_limit=request.value_row_limit,
+                include_asset_detail=request.include_asset_detail,
+                include_portfolio_weights=include_portfolio_weights,
+                include_portfolio_values=include_portfolio_values,
+                include_maturity_quotes=complete
+                or bool(requested & {"exposures", "maturity_exposures", "diagnostics"}),
+            )
         frames = analytics.snapshot_frames(
             selection,
             sections=request.sections,
@@ -512,7 +545,8 @@ def curve_scenario_run(
 ) -> PortfolioCurveScenarioRunResponse:
     try:
         _require_markets_runtime_for_route()
-        result = curve_controller.run_curve_scenario(**_curve_kwargs(request))
+        with runtime_row_calls():
+            result = curve_controller.run_curve_scenario(**_curve_kwargs(request))
         resolution = _curve_resolution_summary(result)
         return PortfolioCurveScenarioRunResponse(
             status="error" if resolution.state == "blocked" else "ready",
@@ -568,10 +602,11 @@ def curve_scenario_prepare(
         stage_started_at = time.perf_counter()
         try:
             frame_keys = _prepare_response_frame_keys(request)
-            curve_kwargs = _curve_kwargs(
-                request,
-                include_valuation_inputs="valuation_inputs" in frame_keys,
-            )
+            with runtime_row_calls():
+                curve_kwargs = _curve_kwargs(
+                    request,
+                    include_valuation_inputs="valuation_inputs" in frame_keys,
+                )
         except Exception as exc:
             _log_prepare_route_timing(
                 "market_data_set_validation",
@@ -588,7 +623,8 @@ def curve_scenario_prepare(
         )
 
         stage_started_at = time.perf_counter()
-        result = curve_controller.prepare_curve_scenario(**curve_kwargs)
+        with runtime_row_calls():
+            result = curve_controller.prepare_curve_scenario(**curve_kwargs)
         request_hash = result.request_hash
         _log_prepare_route_timing(
             "prepare_service",
@@ -850,16 +886,33 @@ def _call_frame(
     operation_id: str,
     fn: Callable[[], TabularFrameResponse],
     *,
-    pricing: bool = False,
+    runtime: RuntimeStage | None,
 ) -> TabularFrameResponse:
+    """Build one frame, after the local Markets runtime stage it still needs, if any.
+
+    ``None``: Markets API only. ``"core"``: also reads asset names and tickers or a large
+    values request on the core runtime. ``"pricing"``: a route that keeps its pre-ADR 0047
+    path, with its row calls on the attached runtime.
+    """
+
     try:
-        _require_markets_runtime_for_route(pricing=pricing)
+        if runtime is not None:
+            _require_markets_runtime_for_route(pricing=runtime == "pricing")
+        if runtime == "pricing":
+            with runtime_row_calls():
+                return fn()
         return fn()
     except HTTPException:
         raise
     except Exception as exc:
         LOGGER.exception("Portfolio analytics frame request failed: %s", operation_id)
         return _error_frame(operation_id, exc)
+
+
+def _values_runtime(value_row_limit: int) -> RuntimeStage | None:
+    """The runtime a values request needs: none within the Markets values frame's limit."""
+
+    return "core" if int(value_row_limit) > snapshot.MARKETS_VALUES_FRAME_LIMIT else None
 
 
 def _search_portfolio_groups(
@@ -915,7 +968,7 @@ def _curve_frame(
                 )
             )
         )[frame_key],
-        pricing=True,
+        runtime="pricing",
     )
 
 

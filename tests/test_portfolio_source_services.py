@@ -1,6 +1,7 @@
 """Offline tests for portfolio source and valuation service normalizers."""
 
-from dataclasses import dataclass
+import uuid
+from types import SimpleNamespace
 
 import pandas as pd
 import pytest
@@ -37,68 +38,129 @@ def test_normalize_tabular_frame_response_handles_none():
     assert normalize_tabular_frame_response(None).empty
 
 
-def test_portfolio_group_search_builds_sqlalchemy_or_filter():
-    captured = []
-    original = portfolio_groups._execute_select
-    portfolio_groups._execute_select = lambda statement, **_kwargs: captured.append(statement) or []
-    try:
-        matches = portfolio_groups.search_groups("actigob", limit=10)
-    finally:
-        portfolio_groups._execute_select = original
-
-    assert matches.empty
-    assert captured
-    statement_text = str(captured[0])
-    assert "SELECT" in statement_text
-    assert "display_name" in statement_text
-    assert "unique_identifier" in statement_text
-    assert "description" in statement_text
-    assert " OR " in statement_text
-
-
-def test_portfolio_group_context_gets_default_timeout():
-    @dataclass(frozen=True)
-    class Context:
-        timeout: object = None
-
-    context = portfolio_groups._context_with_timeout(Context())
-
-    assert context.timeout == portfolio_groups.DEFAULT_OPERATION_TIMEOUT
-
-
-def test_portfolio_group_context_resolves_only_portfolio_group_table(monkeypatch):
-    from msm.models import PortfolioGroupTable
-    from msm.models import registration as markets_registration
-
-    calls = []
-    monkeypatch.setattr(portfolio_groups, "_GROUP_CONTEXT", None)
-    monkeypatch.setattr(
-        markets_registration,
-        "resolve_registered_markets_meta_tables",
-        lambda **kwargs: calls.append(kwargs),
+def _group(display_name: str, *, uid: str | None = None):
+    return SimpleNamespace(
+        uid=uid or str(uuid.uuid4()),
+        unique_identifier=display_name.lower().replace(" ", "-"),
+        display_name=display_name,
+        description=None,
     )
 
-    first = portfolio_groups._portfolio_group_context()
-    second = portfolio_groups._portfolio_group_context()
 
-    assert first is second
-    assert first.timeout == portfolio_groups.DEFAULT_OPERATION_TIMEOUT
+def test_portfolio_group_search_filters_each_column_through_the_markets_api(monkeypatch):
+    from msm.api.portfolios import PortfolioGroup
+
+    calls = []
+    peers = _group("Peer funds")
+    gov = _group("ACTIGOB funds")
+
+    def fake_filter(cls=None, **kwargs):
+        calls.append(kwargs)
+        if kwargs.get("display_name_contains"):
+            return [peers, gov]
+        if kwargs.get("unique_identifier_contains"):
+            return [gov]
+        return []
+
+    monkeypatch.setattr(PortfolioGroup, "filter", classmethod(lambda cls, **kw: fake_filter(**kw)))
+
+    matches = portfolio_groups.search_groups("funds", limit=10)
+
     assert calls == [
-        {
-            "models": [PortfolioGroupTable],
-            "timeout": portfolio_groups.DEFAULT_OPERATION_TIMEOUT,
-        }
+        {"limit": 10, "order_by": "display_name", f"{column}_contains": "funds"}
+        for column in ("display_name", "unique_identifier", "description")
     ]
+    # One row per group, ordered by display name, as the single SQL query returned them.
+    assert matches["display_name"].tolist() == ["ACTIGOB funds", "Peer funds"]
+    assert matches["group_uid"].tolist() == [gov.uid, peers.uid]
 
 
-def test_portfolio_group_context_preserves_existing_timeout():
-    @dataclass(frozen=True)
-    class Context:
-        timeout: object = 3
+def test_portfolio_group_search_without_text_lists_groups_in_one_call(monkeypatch):
+    from msm.api.portfolios import PortfolioGroup
 
-    context = Context()
+    calls = []
+    monkeypatch.setattr(
+        PortfolioGroup,
+        "filter",
+        classmethod(lambda cls, **kw: calls.append(kw) or [_group("Peer funds")]),
+    )
 
-    assert portfolio_groups._context_with_timeout(context) is context
+    matches = portfolio_groups.search_groups("  ", limit=5)
+
+    assert calls == [{"limit": 5, "order_by": "display_name"}]
+    assert matches["display_name"].tolist() == ["Peer funds"]
+
+
+def test_selected_portfolios_join_memberships_portfolios_and_groups_in_batches(monkeypatch):
+    from msm.api.portfolios import Portfolio, PortfolioGroup, PortfolioGroupMembership
+
+    group = _group("Peer funds")
+    other_group = _group("Balanced")
+    first, second = (
+        SimpleNamespace(uid=str(uuid.uuid4()), unique_identifier=name) for name in ("FUND-B", "FUND-A")
+    )
+    memberships = [
+        SimpleNamespace(portfolio_group_uid=group.uid, portfolio_uid=first.uid),
+        SimpleNamespace(portfolio_group_uid=group.uid, portfolio_uid=second.uid),
+        SimpleNamespace(portfolio_group_uid=other_group.uid, portfolio_uid=second.uid),
+    ]
+    calls: list[tuple[str, dict]] = []
+
+    def membership_filter(cls=None, **kwargs):
+        calls.append(("memberships", kwargs))
+        return memberships[kwargs["offset"] : kwargs["offset"] + kwargs["limit"]]
+
+    monkeypatch.setattr(
+        PortfolioGroupMembership, "filter", classmethod(lambda cls, **kw: membership_filter(**kw))
+    )
+    monkeypatch.setattr(
+        Portfolio,
+        "filter",
+        classmethod(
+            lambda cls, **kw: calls.append(("portfolios", kw))
+            or [row for row in (first, second) if row.uid in kw["uid__in"]]
+        ),
+    )
+    monkeypatch.setattr(
+        PortfolioGroup,
+        "filter",
+        classmethod(
+            lambda cls, **kw: calls.append(("groups", kw))
+            or [row for row in (group, other_group) if row.uid in kw["uid__in"]]
+        ),
+    )
+
+    selected = portfolio_groups.selected_portfolios([group.uid, other_group.uid])
+    memberships_frame = portfolio_groups.selected_portfolio_memberships([group.uid, other_group.uid])
+
+    assert selected["portfolio_identifier"].tolist() == ["FUND-A", "FUND-B"]
+    assert selected["portfolio_uid"].tolist() == [second.uid, first.uid]
+    assert len(memberships_frame) == 3
+    membership_calls = [kwargs for name, kwargs in calls if name == "memberships"]
+    assert membership_calls[0] == {
+        "limit": 500,
+        "offset": 0,
+        "order_by": "uid",
+        "portfolio_group_uid__in": [group.uid, other_group.uid],
+    }
+    # One call per table and selection, never one per portfolio.
+    assert [name for name, _ in calls] == ["memberships", "portfolios", "groups"] * 2
+
+
+def test_selected_groups_keep_the_requested_order(monkeypatch):
+    from msm.api.portfolios import PortfolioGroup
+
+    first, second = _group("Zeta"), _group("Alpha")
+    monkeypatch.setattr(
+        PortfolioGroup,
+        "filter",
+        classmethod(lambda cls, **kw: [second, first] if kw["uid__in"] == [first.uid, second.uid] else []),
+    )
+
+    selected = portfolio_groups.selected_groups([first.uid, second.uid, "not-a-uid"])
+
+    assert selected["group_uid"].tolist() == [first.uid, second.uid]
+    assert selected["group"].tolist() == ["Zeta", "Alpha"]
 
 
 def test_asset_resolver_accepts_canonical_mapping_result():

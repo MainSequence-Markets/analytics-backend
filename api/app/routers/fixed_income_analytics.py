@@ -1,9 +1,17 @@
-"""Workspace routes for Fixed Income Analytics."""
+"""Workspace routes for Fixed Income Analytics.
+
+Every route reads Valmer tables, which join Markets assets and pricing registries in SQL, so
+these routes still need the attached Markets runtime and keep their pre-ADR 0047 read path:
+their ``msm.api`` row calls run on that runtime (``runtime_row_calls``), not on the Markets
+API. They move once Valmer serves its data through an API.
+"""
 
 from __future__ import annotations
 
 import datetime as dt
-from typing import Annotated, Literal
+import functools
+from collections.abc import Callable
+from typing import Annotated, Literal, ParamSpec, TypeVar
 
 from fastapi import APIRouter, Body, HTTPException, Query
 from fastapi.concurrency import run_in_threadpool
@@ -52,12 +60,34 @@ from api.app.services.fixed_income_analytics.tiie_m_bond_relative_value import (
     tiie_m_bond_relative_value,
 )
 from src.marketsanalytics.fixed_income.daily_movers import DailyMoversDataError
+from src.marketsanalytics.platform.markets_api import runtime_row_calls
+
+P = ParamSpec("P")
+R = TypeVar("R")
 
 router = APIRouter(
     prefix="/workspace/fixed-income-analytics",
     tags=["fixed-income-analytics"],
 )
 RUNTIME_RETRY_AFTER_SECONDS = 30
+
+
+def _on_markets_runtime(*, pricing: bool) -> Callable[[Callable[P, R]], Callable[P, R]]:
+    """Wait for the Markets runtime, then run the route's reads on it."""
+
+    def decorate(function: Callable[P, R]) -> Callable[P, R]:
+        @functools.wraps(function)
+        def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
+            if pricing:
+                _require_pricing_runtime()
+            else:
+                _require_core_runtime()
+            with runtime_row_calls():
+                return function(*args, **kwargs)
+
+        return wrapper
+
+    return decorate
 
 
 @router.get(
@@ -263,8 +293,8 @@ async def fixed_income_analytics_daily_movers(
     return await run_in_threadpool(_daily_movers, request)
 
 
+@_on_markets_runtime(pricing=False)
 def _daily_movers(request: DailyMoversRequest) -> TabularFrameResponse:
-    _require_core_runtime()
     try:
         return daily_movers.daily_movers_frame(
             top_n=request.top_n,
@@ -275,12 +305,12 @@ def _daily_movers(request: DailyMoversRequest) -> TabularFrameResponse:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
+@_on_markets_runtime(pricing=False)
 def _bond_filters(
     valuation_date: dt.date | None,
     security_type: str | None,
     issuer: str | None,
 ) -> BondFiltersResponse:
-    _require_core_runtime()
     return bonds.bond_filters(
         valuation_date=valuation_date,
         security_type=security_type,
@@ -288,65 +318,65 @@ def _bond_filters(
     )
 
 
+@_on_markets_runtime(pricing=False)
 def _bond_search(request: BondSearchRequest) -> TabularFrameResponse:
-    _require_core_runtime()
     return bonds.bond_search(request)
 
 
+@_on_markets_runtime(pricing=False)
 def _bond_history(request: BondHistoryRequest) -> BondHistoryResponse:
-    _require_core_runtime()
     return bonds.bond_history(request)
 
 
+@_on_markets_runtime(pricing=False)
 def _bond_comparison_filters(
     valuation_date: dt.date | None,
     security_type: str | None,
 ) -> BondComparisonFiltersResponse:
-    _require_core_runtime()
     return bond_comparison_filters(
         valuation_date=valuation_date,
         security_type=security_type,
     )
 
 
+@_on_markets_runtime(pricing=False)
 def _bond_comparison(request: BondComparisonRequest) -> BondComparisonResponse:
-    _require_core_runtime()
     try:
         return bond_comparison(request)
     except BondComparisonUniverseTooLarge as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
+@_on_markets_runtime(pricing=False)
 def _m_bond_spreads(request: MBondSpreadsRequest) -> MBondSpreadsResponse:
-    _require_core_runtime()
     try:
         return m_bond_spreads(request)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
+@_on_markets_runtime(pricing=False)
 def _mexico_us_spread(request: MexicoUSSpreadRequest) -> MexicoUSSpreadResponse:
-    _require_core_runtime()
     try:
         return mexico_us_spread(request)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
+@_on_markets_runtime(pricing=True)
 def _cete_relative_value(
     request: CeteRelativeValueRequest,
 ) -> CeteRelativeValueResponse:
-    _require_pricing_runtime()
     try:
         return cete_relative_value(request)
     except (LookupError, ValueError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
+@_on_markets_runtime(pricing=True)
 def _tiie_m_bond_relative_value(
     request: TiieMBondRelativeValueRequest,
 ) -> TiieMBondRelativeValueResponse:
-    _require_pricing_runtime()
     try:
         return tiie_m_bond_relative_value(request)
     except (LookupError, ValueError) as exc:

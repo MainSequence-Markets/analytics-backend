@@ -134,6 +134,10 @@ def test_group_search_accepts_picker_query_and_command_center_body(monkeypatch) 
     assert captured == [("peer", 50), ("fund", 25)]
 
 
+def _no_runtime(reason: str):
+    return lambda **_kwargs: (_ for _ in ()).throw(AssertionError(reason))
+
+
 def test_performance_snapshot_skips_weight_and_maturity_reads(monkeypatch) -> None:
     captured: dict[str, object] = {}
 
@@ -141,10 +145,16 @@ def test_performance_snapshot_skips_weight_and_maturity_reads(monkeypatch) -> No
         captured.update(kwargs)
         return snapshot.SelectionSnapshot(group_uids=["group-1"])
 
+    # Values within the Markets values frame's limit come from the Markets API alone.
     monkeypatch.setattr(
         portfolio_router,
         "require_core_markets_runtime",
-        lambda **_kwargs: None,
+        _no_runtime("performance reads the Markets API only"),
+    )
+    monkeypatch.setattr(
+        portfolio_router,
+        "require_markets_runtime",
+        _no_runtime("performance reads the Markets API only"),
     )
     monkeypatch.setattr(snapshot, "build_selection_snapshot", fake_build_selection_snapshot)
     monkeypatch.setattr(analytics, "snapshot_frames", lambda *_args, **_kwargs: {})
@@ -166,7 +176,11 @@ def test_overview_snapshot_skips_unneeded_data_reads(monkeypatch) -> None:
         captured.update(kwargs)
         return snapshot.SelectionSnapshot(group_uids=["group-1"])
 
-    monkeypatch.setattr(portfolio_router, "require_core_markets_runtime", lambda **_kwargs: None)
+    monkeypatch.setattr(
+        portfolio_router,
+        "require_core_markets_runtime",
+        _no_runtime("the overview reads the Markets API only"),
+    )
     monkeypatch.setattr(snapshot, "build_selection_snapshot", fake_build_selection_snapshot)
     monkeypatch.setattr(analytics, "snapshot_frames", lambda *_args, **_kwargs: {})
 
@@ -343,9 +357,10 @@ def test_snapshot_returns_503_while_runtime_is_starting(monkeypatch) -> None:
     test_app.include_router(portfolio_router.router)
 
     with TestClient(test_app) as client:
+        # Holdings with asset detail read asset names on the core runtime.
         response = client.post(
             "/workspace/portfolio-analytics/snapshot",
-            json={"group_uids": ["group-1"], "sections": ["overview"]},
+            json={"group_uids": ["group-1"], "sections": ["holdings"]},
         )
 
     assert response.status_code == 503

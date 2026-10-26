@@ -1,4 +1,10 @@
-"""Workspace routes for Single Security valuation and scenarios."""
+"""Workspace routes for Single Security valuation and scenarios.
+
+Valuation builds a pricing context from Markets curves, curve observations, fixings and
+Valmer quotes, which the Markets API cannot serve as one valuation context yet. These routes
+therefore still need the attached Markets runtime and run their row calls on it
+(``runtime_row_calls``), as before ms-markets ADR 0047.
+"""
 
 from __future__ import annotations
 
@@ -15,6 +21,7 @@ from api.app.contracts.single_security import (
 from api.app.dependencies import require_markets_runtime
 from api.app.services.single_security import valuation
 from api.app.transport.frames import dump_frames, exception_frame
+from src.marketsanalytics.platform.markets_api import runtime_row_calls
 
 router = APIRouter(prefix="/workspace/single-security", tags=["single-security"])
 
@@ -64,13 +71,14 @@ def _run_single_security(
 ) -> SingleSecurityAnalysisResponse:
     try:
         require_markets_runtime()
-        outputs = valuation.run_single_security_analysis(
-            asset_identifier=request.asset_identifier,
-            target_notional=request.target_notional,
-            valuation_date=request.valuation_date,
-            market_data_set=request.market_data_set,
-            parallel_bp=parallel_bp,
-        )
+        with runtime_row_calls():
+            outputs = valuation.run_single_security_analysis(
+                asset_identifier=request.asset_identifier,
+                target_notional=request.target_notional,
+                valuation_date=request.valuation_date,
+                market_data_set=request.market_data_set,
+                parallel_bp=parallel_bp,
+            )
         status = "ready" if outputs.get("total_base_price") is not None else "error"
         return SingleSecurityAnalysisResponse(
             status=status,

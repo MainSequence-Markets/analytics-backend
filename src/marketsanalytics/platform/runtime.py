@@ -3,8 +3,14 @@
 The default remains the project-wide model set used by jobs and workflows.
 The Markets Analytics API passes ``markets_analytics_models()`` so its lazy
 runtime attaches only the tables that application consumes.
-Portfolio-group discovery uses a separate one-table context and does not call
-this bootstrap.
+
+Under ms-markets ADR 0047 the API reads portfolio groups, selection, values and
+weights, Index Studio and the pricing registries through the Markets API
+(``markets_api``). This runtime remains for the routes the Markets API cannot
+serve yet: Valmer-backed fixed income and maturity data, curve scenarios and
+single security (pricing stage), and asset names, the holders lookup and
+values requests above the values frame's limit (core stage). It attaches only
+when one of those routes, or the runtime status route, asks for it.
 
 Pass **concrete** SQLAlchemy/storage classes — string selectors do NOT resolve
 through this path (they'd raise ``Unknown markets MetaTable model``).
@@ -39,16 +45,22 @@ def _project_extra_models() -> list[Any]:
 
 
 def markets_analytics_models() -> list[Any]:
-    """Concrete markets tables required by the Vite analytics surfaces.
+    """Concrete markets tables required by the routes that still read the runtime.
 
     Valmer adds its asset-detail/vector tables and four core asset/index tables.
     ``msm`` expands the foreign-key dependencies of ``PortfolioTable``. Pricing
     tables are attached by Valmer's pricing runtime and are not duplicated here.
+    The row calls the curve-scenario and fixed-income routes run on this runtime
+    need the portfolio, group and Index formula tables; the holders lookup reads
+    ``PortfolioWeightsStorage``; asset names read ``AssetSnapshotsStorage``; a
+    values request above the Markets values frame's limit reads the portfolio
+    dataset catalog (``PortfolioDatasetAvailabilityTable``) and ``PortfoliosStorage``.
     """
     from msm.models import (
         IndexDatasetAvailabilityTable,
         IndexFormulaDefinitionTable,
         IndexFormulaInputTable,
+        PortfolioDatasetAvailabilityTable,
         PortfolioGroupMembershipTable,
         PortfolioGroupTable,
         PortfolioTable,
@@ -66,6 +78,7 @@ def markets_analytics_models() -> list[Any]:
         AssetSnapshotsStorage,
         PortfolioWeightsStorage,
         PortfoliosStorage,
+        PortfolioDatasetAvailabilityTable,
         IndexFormulaDefinitionTable,
         IndexFormulaInputTable,
         IndexDatasetAvailabilityTable,

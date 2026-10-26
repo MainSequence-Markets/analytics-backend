@@ -107,9 +107,12 @@ def weights_by_token_frame(
     case_insensitive: bool = True,
     include_others: bool = True,
 ) -> TabularFrameResponse:
+    # Tokens match asset identifiers, so neither asset names nor portfolio values are read.
     selection = snapshot.build_selection_snapshot(
         group_uids=group_uids,
         portfolio_uids=portfolio_uids,
+        include_asset_detail=False,
+        include_portfolio_values=False,
         include_maturity_quotes=False,
     )
     frame = analytics_tables.weights_by_token(
@@ -288,6 +291,7 @@ def rolling_leaders_frame(
         value_start=value_start,
         value_end=value_end,
         value_row_limit=value_row_limit,
+        include_portfolio_weights=False,
         include_maturity_quotes=False,
     )
     frame = analytics_tables.rolling_leaders(
@@ -335,6 +339,7 @@ def correlation_frame(
         value_start=value_start,
         value_end=value_end,
         value_row_limit=value_row_limit,
+        include_portfolio_weights=False,
         include_maturity_quotes=False,
     )
     frame = correlation_table(

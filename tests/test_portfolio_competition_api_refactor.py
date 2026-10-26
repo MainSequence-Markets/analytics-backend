@@ -409,7 +409,7 @@ def test_latest_weights_loader_preserves_per_portfolio_latest_dates(monkeypatch)
     monkeypatch.setattr(
         snapshot,
         "_latest_weights_rows",
-        lambda identifiers, weights_date: [
+        lambda portfolio_uids, weights_date: [
             {
                 "portfolio_identifier": "p1",
                 "weights_date": dt.datetime(2026, 1, 3, tzinfo=dt.UTC),
@@ -463,9 +463,9 @@ def test_latest_weights_loader_reuses_enriched_cache_across_detail_flags(monkeyp
     )
     calls = {"weights": 0, "details": 0}
 
-    def fake_latest_weights_rows(identifiers, weights_date):
+    def fake_latest_weights_rows(portfolio_uids, weights_date):
         calls["weights"] += 1
-        assert identifiers == ("p1",)
+        assert portfolio_uids == ("11111111-1111-1111-1111-111111111111",)
         return [
             {
                 "portfolio_identifier": "p1",
@@ -587,50 +587,141 @@ def test_latest_weights_frame_exposes_identifier_not_synthetic_name():
     assert "portfolio_name" not in frame["rows"][0]
 
 
-def test_latest_weights_query_delegates_to_canonical_service(monkeypatch):
-    captured = []
+def test_latest_weights_are_read_from_the_markets_api_weights_frame(monkeypatch):
+    calls = []
     snapshot_time = dt.datetime(2026, 1, 3, tzinfo=dt.UTC)
-    catalog = [
-        {"portfolio_uid": str(uuid.uuid4()), "portfolio_identifier": identifier}
-        for identifier in ("p1", "p2")
-    ]
 
-    def fake_execute(statement, *, context_row="portfolio"):
-        captured.append(
-            {
-                "statement": str(statement),
-                "context_row": context_row,
+    class FakeMarketsClient:
+        def portfolio_weights(self, portfolio_uids, *, weights_date=None, as_of=True):
+            calls.append({"uids": list(portfolio_uids), "weights_date": weights_date, "as_of": as_of})
+            return {
+                "columns": ["time_index", "portfolio_identifier", "portfolio_uid", "asset_identifier", "weight"],
+                "rows": [
+                    {
+                        "time_index": snapshot_time.isoformat(),
+                        "portfolio_identifier": "p1",
+                        "portfolio_uid": portfolio_uids[0],
+                        "asset_identifier": "asset-a",
+                        "weight": 0.5,
+                    }
+                ],
             }
-        )
-        # ms-markets 3.0 first resolves each portfolio's catalogued instance tables; these
-        # portfolios have no catalog row, so their weights come from the core table.
-        if len(captured) == 1:
-            return catalog
-        return [
-            {
-                "portfolio_identifier": "p1",
-                "time_index": snapshot_time,
-                "asset_identifier": "asset-a",
-                "weight": 0.5,
+
+    monkeypatch.setattr(snapshot, "markets_client", FakeMarketsClient)
+    monkeypatch.setattr(snapshot, "PORTFOLIO_FRAME_BATCH_SIZE", 2)
+    uids = [str(uuid.UUID(int=index)) for index in range(1, 4)]
+
+    rows = snapshot._latest_weights_rows(uids, weights_date=None)
+    exact = snapshot._latest_weights_rows(uids[:1], weights_date=snapshot_time)
+
+    # One frame request per batch of portfolios, never one per portfolio.
+    assert [call["uids"] for call in calls] == [uids[:2], uids[2:], uids[:1]]
+    assert calls[0]["weights_date"] is None and calls[0]["as_of"] is True
+    # A dated request asks for that exact snapshot, as the governed query did.
+    assert calls[2] == {"uids": uids[:1], "weights_date": snapshot_time, "as_of": False}
+    assert rows[0] == {
+        "weights_date": snapshot_time.isoformat(),
+        "portfolio_identifier": "p1",
+        "portfolio_uid": uids[0],
+        "asset_identifier": "asset-a",
+        "weight": 0.5,
+    }
+    assert len(rows) == 2 and len(exact) == 1
+
+
+def test_portfolio_values_come_from_the_markets_values_frame_within_its_limit(monkeypatch):
+    calls = []
+
+    class FakeMarketsClient:
+        def portfolio_values(self, portfolio_uids, *, start_date, end_date, order, limit):
+            calls.append(
+                {"uids": list(portfolio_uids), "start_date": start_date, "order": order, "limit": limit}
+            )
+            identifier = "p1" if portfolio_uids[0].endswith("1") else "p2"
+            return {
+                "columns": ["time_index", "portfolio_identifier", "portfolio_uid", "close"],
+                "rows": [
+                    {
+                        "time_index": f"2026-01-0{day}T00:00:00+00:00",
+                        "portfolio_identifier": identifier,
+                        "portfolio_uid": portfolio_uids[0],
+                        "close": float(day),
+                    }
+                    for day in (1, 2, 3)
+                ],
             }
+
+    monkeypatch.setattr(snapshot, "markets_client", FakeMarketsClient)
+    monkeypatch.setattr(snapshot, "PORTFOLIO_FRAME_BATCH_SIZE", 1)
+    monkeypatch.setattr(
+        snapshot.markets_runtime_reads,
+        "portfolio_values_beyond_frame_limit",
+        lambda *args, **kwargs: pytest.fail("a request within the frame limit uses the Markets API"),
+    )
+    portfolios = pd.DataFrame(
+        [
+            {"portfolio_uid": str(uuid.UUID(int=1)), "portfolio_identifier": "p1", "portfolio": "P1"},
+            {"portfolio_uid": str(uuid.UUID(int=2)), "portfolio_identifier": "p2", "portfolio": "P2"},
         ]
+    )
+    start = dt.datetime(2026, 1, 1, tzinfo=dt.UTC)
 
-    monkeypatch.setattr(snapshot, "_execute_select", fake_execute)
+    values = snapshot.load_portfolio_values(portfolios, start_date=start, limit=4)
 
-    rows = snapshot._latest_weights_rows(["p1", "p2"], weights_date=None)
+    assert [call["uids"] for call in calls] == [[str(uuid.UUID(int=1))], [str(uuid.UUID(int=2))]]
+    assert {call["order"] for call in calls} == {"asc"} and {call["limit"] for call in calls} == {4}
+    # The merged batches are cut to the limit in time order, as one frame would be.
+    assert len(values) == 4
+    assert values["time_index"].max() == dt.datetime(2026, 1, 2, tzinfo=dt.UTC)
+    assert set(values["portfolio_name"]) == {"P1", "P2"}
 
-    assert rows == [
-        {
-            "portfolio_identifier": "p1",
-            "weights_date": snapshot_time,
-            "asset_identifier": "asset-a",
-            "weight": 0.5,
-        }
-    ]
-    assert [call["context_row"] for call in captured] == ["portfolio", "portfolio"]
-    statement = captured[1]["statement"]
-    assert "max(" in statement.lower()
-    assert "GROUP BY" in statement
+
+def test_portfolio_values_above_the_frame_limit_still_read_the_runtime(monkeypatch):
+    captured = {}
+
+    def beyond_limit(identifiers, *, start, end, limit):
+        captured.update(identifiers=identifiers, limit=limit)
+        return [{"time_index": dt.datetime(2026, 1, 1, tzinfo=dt.UTC), "portfolio_identifier": "p1", "close": 1.0}]
+
+    monkeypatch.setattr(
+        snapshot.markets_runtime_reads, "portfolio_values_beyond_frame_limit", beyond_limit
+    )
+    monkeypatch.setattr(
+        snapshot,
+        "markets_client",
+        lambda: pytest.fail("the Markets values frame returns at most 5,000 rows"),
+    )
+    portfolios = pd.DataFrame(
+        [{"portfolio_uid": str(uuid.UUID(int=1)), "portfolio_identifier": "p1", "portfolio": "P1"}]
+    )
+
+    values = snapshot.load_portfolio_values(portfolios, limit=snapshot.MARKETS_VALUES_FRAME_LIMIT + 1)
+
+    assert captured == {"identifiers": ["p1"], "limit": snapshot.MARKETS_VALUES_FRAME_LIMIT + 1}
+    assert values.loc[0, "portfolio_uid"] == str(uuid.UUID(int=1))
+
+
+def test_latest_weights_without_asset_detail_never_read_the_runtime(monkeypatch):
+    monkeypatch.setattr(
+        snapshot,
+        "_latest_weights_rows",
+        lambda portfolio_uids, weights_date: [
+            {"portfolio_identifier": "p1", "weights_date": "2026-01-03T00:00:00+00:00", "asset_identifier": "a", "weight": 1.0}
+        ],
+    )
+    monkeypatch.setattr(
+        snapshot.markets_runtime_reads,
+        "asset_display_details",
+        lambda identifiers: pytest.fail("asset names are read only when asked for"),
+    )
+    portfolios = pd.DataFrame(
+        [{"portfolio_uid": str(uuid.UUID(int=7)), "portfolio_identifier": "p1", "portfolio": "P1"}]
+    )
+
+    weights = snapshot.load_latest_weights(portfolios, include_asset_detail=False)
+
+    assert weights.loc[0, "asset_identifier"] == "a"
+    assert weights.loc[0, "asset_name"] is None
 
 
 def test_snapshot_warns_when_selected_portfolios_have_no_weight_storage(monkeypatch):
@@ -2829,6 +2920,7 @@ def test_portfolio_competition_runtime_profile_is_limited_to_analytics():
         IndexDatasetAvailabilityTable,
         IndexFormulaDefinitionTable,
         IndexFormulaInputTable,
+        PortfolioDatasetAvailabilityTable,
         PortfolioGroupMembershipTable,
         PortfolioGroupTable,
         PortfolioTable,
@@ -2848,6 +2940,7 @@ def test_portfolio_competition_runtime_profile_is_limited_to_analytics():
         AssetSnapshotsStorage,
         PortfolioWeightsStorage,
         PortfoliosStorage,
+        PortfolioDatasetAvailabilityTable,
         IndexFormulaDefinitionTable,
         IndexFormulaInputTable,
         IndexDatasetAvailabilityTable,
@@ -2915,6 +3008,7 @@ def test_markets_analytics_runtime_schema_batches_use_canonical_resolvers():
         "CalendarTable",
         "SignalMetadataTable",
         "PortfolioTable",
+        "PortfolioDatasetAvailabilityTable",
         "PortfolioGroupTable",
         "PortfolioGroupMembershipTable",
         "AssetSnapshotsStorage",

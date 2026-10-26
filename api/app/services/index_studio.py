@@ -1,4 +1,17 @@
-"""Thin application service over the public ms-markets Formula Index APIs."""
+"""Thin application service over the public ms-markets Formula Index APIs.
+
+Index Studio reads and writes Markets through the Markets API (ms-markets ADR 0047): index
+types, indexes, assets and formula indexes are ``msm.api`` row calls on the remote backend,
+and the formula lifecycle (activate, retire) and the stored-formula preview are the Markets
+API's index formula routes, called with the process's ``MarketsClient``. The Markets preview
+frame sends epoch-millisecond times; this service returns them as ISO times, as the Index
+Studio wire contract always has.
+
+Two reads still need more than Markets offers: the observable picker reads each related
+table's columns from the MetaTables catalog, and the formula-source search matches
+identifiers ignoring separators only in the cached source catalog, because the Markets row
+filter matches plain substrings.
+"""
 
 from __future__ import annotations
 
@@ -6,18 +19,21 @@ import json
 import logging
 import re
 import uuid
+from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 from threading import Lock, Thread
 from time import monotonic
-from typing import Literal
+from typing import Any, Literal
 
+import pandas as pd
 from metatables import MetaTable
 from msm.analytics.indices import (
     IndexFormulaDefinition,
     canonical_formula,
     validate_formula_contract,
 )
-from msm.api import Asset, FormulaIndex, Index
+from msm.api import Asset, FormulaIndex, Index, IndexType
+from msm.client.client import API_PREFIX
 from msm.constants import INDEX_TYPE_INTEREST_RATE_DEFINITION
 from msm.services.indices import IndexFormulaDetail, IndexListRequest
 
@@ -40,6 +56,7 @@ from api.app.contracts.index_studio import (
 from api.app.transport.tabular import (
     dataframe_to_tabular_frame,
 )
+from src.marketsanalytics.platform.markets_api import filter_all, markets_client
 
 _NUMERIC_TYPES = {
     "smallint",
@@ -56,9 +73,9 @@ _NUMERIC_TYPES = {
     "float32",
     "float64",
 }
-_FORMULA_SOURCE_CONTEXT_LOCK = Lock()
-_FORMULA_SOURCE_CONTEXT = None
-_FORMULA_SOURCE_OPERATION_TIMEOUT = (5.0, 20.0)
+_FORMULA_SOURCE_CATALOG_MAX_ROWS = 10_000
+_FORMULA_SOURCE_SEARCH_CANDIDATES = 100
+"""Rows each search filter asks for before ranking; more than a page holds."""
 _FORMULA_SOURCE_SEARCH_CACHE_SECONDS = 5 * 60.0
 _FORMULA_SOURCE_SEARCH_CACHE_MAX_ENTRIES = 256
 _FORMULA_SOURCE_SEARCH_CACHE_LOCK = Lock()
@@ -70,8 +87,6 @@ _FORMULA_SOURCE_SEARCH_EXECUTOR = ThreadPoolExecutor(
 _FORMULA_SOURCE_CATALOG_CACHE_SECONDS = 30 * 60.0
 _FORMULA_SOURCE_CATALOG_LOCK = Lock()
 _FORMULA_SOURCE_CATALOG_CACHE: tuple[float, tuple[dict, ...]] | None = None
-_INDEX_TYPE_CONTEXT_LOCK = Lock()
-_INDEX_TYPE_CONTEXT = None
 _INDEX_TYPE_CACHE_SECONDS = 30 * 60.0
 _INDEX_TYPE_CACHE_LOCK = Lock()
 _INDEX_TYPE_CACHE: tuple[float, IndexStudioIndexTypesResponse] | None = None
@@ -127,27 +142,15 @@ def _refresh_index_type_cache() -> None:
 
 
 def _load_registered_index_types() -> IndexStudioIndexTypesResponse:
-    from msm.api.base import operation_result_rows
-    from msm.models import IndexTypeTable
-    from msm.repositories.base import compile_markets_statement, execute_markets_operation
-    from sqlalchemy import select
-
-    context = _index_type_context()
-    statement = select(
-        IndexTypeTable.index_type,
-        IndexTypeTable.display_name,
-        IndexTypeTable.description,
-    ).order_by(IndexTypeTable.display_name, IndexTypeTable.index_type)
-    operation = compile_markets_statement(
-        statement,
-        context=context,
-        operation="select",
-    )
-    result = execute_markets_operation(operation, context=context)
+    rows = filter_all(IndexType.filter, order_by=["display_name", "index_type"])
     return IndexStudioIndexTypesResponse(
         results=tuple(
-            IndexStudioIndexTypeResponse.model_validate(row)
-            for row in operation_result_rows(result)
+            IndexStudioIndexTypeResponse(
+                index_type=row.index_type,
+                display_name=row.display_name,
+                description=row.description,
+            )
+            for row in rows
         )
     )
 
@@ -346,47 +349,22 @@ def _filter_formula_source_catalog(
 
 
 def _formula_source_catalog_rows() -> list[dict]:
-    from metatables import MetaTableOperationLimits
-    from msm.api.base import operation_result_rows
-    from msm.models import AssetTable, IndexTable
-    from msm.repositories.base import (
-        MarketsRepositoryContext,
-        compile_markets_statement,
-        execute_markets_operation,
-    )
-    from sqlalchemy import literal, select, union_all
+    """Every Index and Asset identity, at most ``_FORMULA_SOURCE_CATALOG_MAX_ROWS``.
 
-    _formula_source_context()
-    statement = union_all(
-        select(
-            AssetTable.uid.label("uid"),
-            AssetTable.unique_identifier.label("identifier"),
-            AssetTable.unique_identifier.label("label"),
-            literal("asset").label("kind"),
-            AssetTable.asset_type.label("type_code"),
-        ),
-        select(
-            IndexTable.uid.label("uid"),
-            IndexTable.unique_identifier.label("identifier"),
-            IndexTable.display_name.label("label"),
-            literal("index").label("kind"),
-            IndexTable.index_type.label("type_code"),
-        ),
+    Indexes are few and read first; assets fill the rest of the bound in identifier order.
+    """
+
+    indexes = filter_all(
+        Index.filter,
+        order_by="unique_identifier",
+        max_rows=_FORMULA_SOURCE_CATALOG_MAX_ROWS,
     )
-    context = MarketsRepositoryContext(
-        timeout=(5.0, 60.0),
-        limits=MetaTableOperationLimits(
-            max_rows=10_000,
-            statement_timeout_ms=30_000,
-        ),
+    assets = filter_all(
+        Asset.filter,
+        order_by="unique_identifier",
+        max_rows=_FORMULA_SOURCE_CATALOG_MAX_ROWS - len(indexes),
     )
-    operation = compile_markets_statement(
-        statement,
-        context=context,
-        operation="select",
-    )
-    result = execute_markets_operation(operation, context=context)
-    rows = [dict(row) for row in operation_result_rows(result)]
+    rows = [*(_asset_source_row(asset) for asset in assets), *map(_index_source_row, indexes)]
     rows.sort(
         key=lambda row: (
             str(row.get("kind") or ""),
@@ -403,180 +381,100 @@ def _formula_source_search_rows(
     query: str,
     limit: int,
 ) -> list[dict]:
-    """Search Asset and Index identities with bounded concurrent operations.
+    """Search Asset and Index identities with bounded concurrent row filters.
 
     Formula authoring needs only identity rows. It must not wait for the portfolio,
-    Valmer-vector, or pricing runtime and it must not execute the counted Index
-    catalog query. Asset and Index branches execute concurrently, then one ranked
-    result limit is applied in memory.
+    Valmer-vector, or pricing runtime and it must not run the counted Index catalog query.
+    The Markets row filter matches a case-insensitive substring of one column, so the asset
+    branch filters identifiers and the index branch identifiers, names and descriptions;
+    both run concurrently, and the candidates are ranked here as the catalog ranks them.
     """
 
-    from msm.models import AssetTable, IndexTable
-    from sqlalchemy import case, func, literal, or_, select
-
-    needle = query.strip().lower()
-    compact_needle = _compact_search_text(query)
+    needle = query.strip()
+    candidates = max(int(limit), _FORMULA_SOURCE_SEARCH_CANDIDATES)
     branches = []
-
     if kind in {"asset", "all"}:
-        asset_identifier = func.lower(AssetTable.unique_identifier)
-        compact_asset_identifier = _compact_sql_text(func, asset_identifier)
-        asset_rank = case(
-            (compact_asset_identifier == compact_needle, 0),
-            (compact_asset_identifier.startswith(compact_needle), 1),
-            else_=2,
-        )
         branches.append(
-            select(
-                AssetTable.uid.label("uid"),
-                AssetTable.unique_identifier.label("identifier"),
-                AssetTable.unique_identifier.label("label"),
-                literal("asset").label("kind"),
-                AssetTable.asset_type.label("type_code"),
-                asset_rank.label("search_rank"),
-            )
-            .where(
-                or_(
-                    asset_identifier.contains(needle),
-                    compact_asset_identifier.contains(compact_needle),
-                )
-            )
-            .order_by(asset_rank, asset_identifier, AssetTable.uid)
-            .limit(limit)
+            _FORMULA_SOURCE_SEARCH_EXECUTOR.submit(_asset_source_candidates, needle, candidates)
         )
-
     if kind in {"index", "all"}:
-        index_identifier = func.lower(IndexTable.unique_identifier)
-        index_name = func.lower(IndexTable.display_name)
-        index_description = func.lower(func.coalesce(IndexTable.description, ""))
-        compact_index_identifier = _compact_sql_text(func, index_identifier)
-        compact_index_name = _compact_sql_text(func, index_name)
-        compact_index_description = _compact_sql_text(func, index_description)
-        index_rank = case(
-            (compact_index_identifier == compact_needle, 0),
-            (compact_index_identifier.startswith(compact_needle), 1),
-            (compact_index_identifier.contains(compact_needle), 2),
-            (compact_index_name.startswith(compact_needle), 3),
-            else_=4,
-        )
         branches.append(
-            select(
-                IndexTable.uid.label("uid"),
-                IndexTable.unique_identifier.label("identifier"),
-                IndexTable.display_name.label("label"),
-                literal("index").label("kind"),
-                IndexTable.index_type.label("type_code"),
-                index_rank.label("search_rank"),
-            )
-            .where(
-                or_(
-                    index_identifier.contains(needle),
-                    index_name.contains(needle),
-                    index_description.contains(needle),
-                    compact_index_identifier.contains(compact_needle),
-                    compact_index_name.contains(compact_needle),
-                    compact_index_description.contains(compact_needle),
-                )
-            )
-            .order_by(index_rank, index_name, index_identifier, IndexTable.uid)
-            .limit(limit)
+            _FORMULA_SOURCE_SEARCH_EXECUTOR.submit(_index_source_candidates, needle, candidates)
         )
-
-    if len(branches) == 1:
-        rows = _execute_formula_source_search(branches[0])
-    else:
-        futures = [
-            _FORMULA_SOURCE_SEARCH_EXECUTOR.submit(_execute_formula_source_search, statement)
-            for statement in branches
-        ]
-        rows = [row for future in futures for row in future.result()]
-    rows.sort(
+    rows = [row for branch in branches for row in branch.result()]
+    compact_needle = _compact_search_text(query)
+    ranked = sorted(
+        rows,
         key=lambda row: (
-            int(row.get("search_rank") or 0),
+            _source_search_rank(row, compact_needle),
             str(row.get("label") or "").casefold(),
             str(row.get("identifier") or "").casefold(),
             str(row.get("uid") or ""),
-        )
+        ),
     )
+    return ranked[:limit]
+
+
+def _asset_source_candidates(needle: str, limit: int) -> list[dict]:
     return [
-        {
-            "uid": row.get("uid"),
-            "identifier": row.get("identifier"),
-            "label": row.get("label"),
-            "kind": row.get("kind"),
-            "type_code": row.get("type_code"),
-        }
-        for row in rows[:limit]
+        _asset_source_row(asset)
+        for asset in Asset.filter(
+            unique_identifier_contains=needle,
+            limit=limit,
+            order_by="unique_identifier",
+        )
     ]
 
 
-def _execute_formula_source_search(statement) -> list[dict]:
-    from msm.api.base import operation_result_rows
-    from msm.repositories.base import compile_markets_statement, execute_markets_operation
+def _index_source_candidates(needle: str, limit: int) -> list[dict]:
+    found: dict[str, Any] = {}
+    for column in ("unique_identifier", "display_name", "description"):
+        for index in Index.filter(
+            limit=limit,
+            order_by="unique_identifier",
+            **{f"{column}_contains": needle},
+        ):
+            found.setdefault(str(index.uid), index)
+    return [_index_source_row(index) for index in found.values()]
 
-    context = _formula_source_context()
-    operation = compile_markets_statement(
-        statement,
-        context=context,
-        operation="select",
-    )
-    result = execute_markets_operation(operation, context=context)
-    return [dict(row) for row in operation_result_rows(result)]
+
+def _source_search_rank(row: Mapping[str, Any], compact_needle: str) -> int:
+    identifier = _compact_search_text(str(row.get("identifier") or ""))
+    if identifier == compact_needle:
+        return 0
+    if identifier.startswith(compact_needle):
+        return 1
+    if row.get("kind") == "asset":
+        return 2
+    if compact_needle in identifier:
+        return 2
+    if _compact_search_text(str(row.get("label") or "")).startswith(compact_needle):
+        return 3
+    return 4
+
+
+def _asset_source_row(asset: Any) -> dict:
+    return {
+        "uid": asset.uid,
+        "identifier": asset.unique_identifier,
+        "label": asset.unique_identifier,
+        "kind": "asset",
+        "type_code": asset.asset_type,
+    }
+
+
+def _index_source_row(index: Any) -> dict:
+    return {
+        "uid": index.uid,
+        "identifier": index.unique_identifier,
+        "label": index.display_name,
+        "kind": "index",
+        "type_code": index.index_type,
+    }
 
 
 def _compact_search_text(value: str) -> str:
     return re.sub(r"[\W_]+", "", value, flags=re.UNICODE).casefold()
-
-
-def _compact_sql_text(func, expression):
-    compact = expression
-    for separator in ("_", "-", " ", ".", "/"):
-        compact = func.replace(compact, separator, "")
-    return compact
-
-
-def _formula_source_context():
-    """Attach only AssetTable and IndexTable for interactive identity search."""
-
-    global _FORMULA_SOURCE_CONTEXT
-    if _FORMULA_SOURCE_CONTEXT is not None:
-        return _FORMULA_SOURCE_CONTEXT
-    with _FORMULA_SOURCE_CONTEXT_LOCK:
-        if _FORMULA_SOURCE_CONTEXT is not None:
-            return _FORMULA_SOURCE_CONTEXT
-        from msm.models import AssetTable, IndexTable
-        from msm.models.registration import resolve_registered_markets_meta_tables
-        from msm.repositories.base import MarketsRepositoryContext
-
-        resolve_registered_markets_meta_tables(
-            models=[AssetTable, IndexTable],
-            timeout=_FORMULA_SOURCE_OPERATION_TIMEOUT,
-        )
-        _FORMULA_SOURCE_CONTEXT = MarketsRepositoryContext(
-            timeout=_FORMULA_SOURCE_OPERATION_TIMEOUT
-        )
-        return _FORMULA_SOURCE_CONTEXT
-
-
-def _index_type_context():
-    """Attach only the open Index type registry for the authoring selector."""
-
-    global _INDEX_TYPE_CONTEXT
-    if _INDEX_TYPE_CONTEXT is not None:
-        return _INDEX_TYPE_CONTEXT
-    with _INDEX_TYPE_CONTEXT_LOCK:
-        if _INDEX_TYPE_CONTEXT is not None:
-            return _INDEX_TYPE_CONTEXT
-        from msm.models import IndexTypeTable
-        from msm.models.registration import resolve_registered_markets_meta_tables
-        from msm.repositories.base import MarketsRepositoryContext
-
-        resolve_registered_markets_meta_tables(
-            models=[IndexTypeTable],
-            timeout=_FORMULA_SOURCE_OPERATION_TIMEOUT,
-        )
-        _INDEX_TYPE_CONTEXT = MarketsRepositoryContext(timeout=_FORMULA_SOURCE_OPERATION_TIMEOUT)
-        return _INDEX_TYPE_CONTEXT
 
 
 def index_studio_formula_observables(
@@ -679,11 +577,14 @@ def index_studio_save(request: IndexStudioDraftRequest) -> IndexStudioSaveRespon
 def index_studio_activate(
     identifier: str, definition_uid: uuid.UUID
 ) -> IndexStudioLifecycleResponse:
-    formula = _require_formula(identifier, definition_uid).activate()
+    """Activate a draft through ``POST /index/{uid}/formulas/{definition_uid}/activate/``."""
+
+    index = _require_index(identifier)
+    detail = _index_formula_route(index, identifier, definition_uid, "activate")
     return IndexStudioLifecycleResponse(
         status="active",
-        index=formula.index,
-        definition=formula.definition,
+        index=index,
+        definition=_definition_from_detail(detail),
     )
 
 
@@ -693,11 +594,20 @@ def index_studio_retire(
     *,
     valid_to=None,
 ) -> IndexStudioLifecycleResponse:
-    formula = _require_formula(identifier, definition_uid).retire(valid_to=valid_to)
+    """Retire a version through ``POST /index/{uid}/formulas/{definition_uid}/retire/``."""
+
+    index = _require_index(identifier)
+    detail = _index_formula_route(
+        index,
+        identifier,
+        definition_uid,
+        "retire",
+        body={"valid_to": None if valid_to is None else pd.Timestamp(valid_to).isoformat()},
+    )
     return IndexStudioLifecycleResponse(
         status="retired",
-        index=formula.index,
-        definition=formula.definition,
+        index=index,
+        definition=_definition_from_detail(detail),
     )
 
 
@@ -706,18 +616,94 @@ def index_studio_preview(
     definition_uid: uuid.UUID,
     request: IndexStudioPreviewRequest,
 ) -> IndexStudioPreviewResponse:
-    formula = _require_formula(identifier, definition_uid)
-    result = formula.calculate_from_sources(start=request.start, end=request.end)
+    """Calculate a stored formula through the Markets preview route, persisting nothing.
+
+    ``POST /index/{uid}/formulas/{definition_uid}/preview/`` reads the pinned sources as the
+    Markets workload and returns epoch-millisecond times; they are returned here as ISO times.
+    """
+
+    index = _require_index(identifier)
+    frame = _index_formula_route(
+        index,
+        identifier,
+        definition_uid,
+        "preview",
+        body={"start": request.start.isoformat(), "end": request.end.isoformat()},
+    )
     return IndexStudioPreviewResponse(
         index_identifier=identifier,
         definition_uid=definition_uid,
         values=dataframe_to_tabular_frame(
-            result.values,
+            _preview_values(frame),
             frame_id="index_studio.formula_preview.values",
             operation_id="indexStudioPreviewFormula",
             source_context={"index_identifier": identifier, "definition_uid": str(definition_uid)},
-            time_series={"timeColumn": "time_index", "valueColumns": ["value"]},
+            # The canonical long time-series meta; the previous ``timeColumn``/``valueColumns``
+            # keys are not part of ``core.tabular_frame@v1`` and failed validation.
+            time_series={
+                "shape": "long",
+                "timeField": "time_index",
+                "valueField": "value",
+                "seriesField": "index_identifier",
+                "sorted": True,
+            },
         ),
+    )
+
+
+_PREVIEW_COLUMNS = (
+    "time_index",
+    "index_identifier",
+    "value",
+    "definition_uid",
+    "observation_status",
+    "source_as_of",
+    "metadata_json",
+)
+_PREVIEW_EPOCH_MS_COLUMNS = ("time_index", "source_as_of")
+
+
+def _preview_values(frame: Mapping[str, Any]) -> pd.DataFrame:
+    """The Markets preview frame as the formula result values: UTC times, float values."""
+
+    columns = list(frame.get("columns") or _PREVIEW_COLUMNS)
+    values = pd.DataFrame(list(frame.get("rows") or []))
+    for column in columns:
+        if column not in values.columns:
+            values[column] = None
+    values = values[columns]
+    for column in _PREVIEW_EPOCH_MS_COLUMNS:
+        if column in values.columns:
+            values[column] = pd.to_datetime(values[column], unit="ms", utc=True)
+    if "value" in values.columns:
+        values["value"] = pd.to_numeric(values["value"], errors="coerce").astype(float)
+    return values
+
+
+def _index_formula_route(
+    index: Index,
+    identifier: str,
+    definition_uid: uuid.UUID,
+    action: Literal["activate", "retire", "preview"],
+    *,
+    body: Mapping[str, Any] | None = None,
+) -> Any:
+    try:
+        return markets_client().request(
+            "POST",
+            f"{API_PREFIX}/index/{index.uid}/formulas/{definition_uid}/{action}/",
+            json=None if body is None else dict(body),
+        )
+    except LookupError as exc:
+        raise LookupError(f"Formula {definition_uid} was not found for {identifier!r}.") from exc
+
+
+def _definition_from_detail(detail: Mapping[str, Any]) -> IndexFormulaDefinition:
+    """The formula definition fields of a Markets ``IndexFormulaDetail`` response."""
+
+    fields = IndexFormulaDefinition.model_fields
+    return IndexFormulaDefinition.model_validate(
+        {key: value for key, value in detail.items() if key in fields}
     )
 
 
@@ -732,14 +718,6 @@ def _require_index(identifier: str) -> Index:
     if index is None:
         raise LookupError(f"Index {identifier!r} was not found.")
     return index
-
-
-def _require_formula(identifier: str, definition_uid: uuid.UUID) -> FormulaIndex:
-    index = _require_index(identifier)
-    formula = FormulaIndex.get_by_definition_uid(definition_uid)
-    if formula is None or formula.index.uid != index.uid:
-        raise LookupError(f"Formula {definition_uid} was not found for {identifier!r}.")
-    return formula
 
 
 def _numeric(value) -> bool:

@@ -1,4 +1,10 @@
-"""Workspace routes for Index identity and formula authoring."""
+"""Workspace routes for Index identity and formula authoring.
+
+Every route reads and writes Markets through the Markets API (ms-markets ADR 0047), so none
+waits for the local Markets runtime. Index Studio's writes need this application's workload
+User in the Markets ``MARKETS_REGISTRY_WRITERS`` constant under ``index`` and
+``formula-index``.
+"""
 
 from __future__ import annotations
 
@@ -23,11 +29,6 @@ from api.app.contracts.index_studio import (
     IndexStudioSaveResponse,
     IndexStudioValidationResponse,
 )
-from api.app.dependencies import (
-    MarketsRuntimeFailed,
-    MarketsRuntimeStarting,
-    require_core_markets_runtime,
-)
 from api.app.services.index_studio import (
     index_studio_activate,
     index_studio_catalog,
@@ -44,7 +45,6 @@ from api.app.services.index_studio import (
 )
 
 router = APIRouter(prefix="/workspace/index-studio", tags=["index-studio"])
-RUNTIME_RETRY_AFTER_SECONDS = 30
 
 
 @router.get(
@@ -67,7 +67,7 @@ async def get_index_studio_catalog(
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> IndexStudioCatalogResponse:
     return await run_in_threadpool(
-        _with_runtime,
+        _call_service,
         index_studio_catalog,
         search=search,
         index_type=index_type,
@@ -85,7 +85,7 @@ async def get_index_studio_catalog(
 async def get_index_studio_detail(
     identifier: Annotated[str, Path(min_length=1, max_length=255)],
 ) -> IndexStudioIndexDetailResponse:
-    return await run_in_threadpool(_with_runtime, index_studio_detail, identifier)
+    return await run_in_threadpool(_call_service, index_studio_detail, identifier)
 
 
 @router.get(
@@ -97,7 +97,7 @@ async def get_index_studio_formula(
     identifier: Annotated[str, Path(min_length=1, max_length=255)],
     definition_uid: uuid.UUID,
 ) -> IndexFormulaDetail:
-    return await run_in_threadpool(_with_runtime, index_studio_formula, identifier, definition_uid)
+    return await run_in_threadpool(_call_service, index_studio_formula, identifier, definition_uid)
 
 
 @router.get(
@@ -138,7 +138,7 @@ async def get_index_studio_formula_observables(
     source_uid: uuid.UUID,
 ) -> IndexStudioObservablesResponse:
     return await run_in_threadpool(
-        _with_runtime,
+        _call_service,
         index_studio_formula_observables,
         kind=kind,
         source_uid=source_uid,
@@ -164,7 +164,7 @@ async def post_index_studio_validate(
 async def post_index_studio_save(
     request: Annotated[IndexStudioDraftRequest, Body()],
 ) -> IndexStudioSaveResponse:
-    return await run_in_threadpool(_with_runtime, index_studio_save, request)
+    return await run_in_threadpool(_call_service, index_studio_save, request)
 
 
 @router.post(
@@ -175,7 +175,7 @@ async def post_index_studio_save(
 async def post_index_studio_activate(
     identifier: str, definition_uid: uuid.UUID
 ) -> IndexStudioLifecycleResponse:
-    return await run_in_threadpool(_with_runtime, index_studio_activate, identifier, definition_uid)
+    return await run_in_threadpool(_call_service, index_studio_activate, identifier, definition_uid)
 
 
 @router.post(
@@ -189,7 +189,7 @@ async def post_index_studio_retire(
     request: Annotated[IndexStudioLifecycleRequest, Body()],
 ) -> IndexStudioLifecycleResponse:
     return await run_in_threadpool(
-        _with_runtime,
+        _call_service,
         index_studio_retire,
         identifier,
         definition_uid,
@@ -208,17 +208,12 @@ async def post_index_studio_preview(
     request: Annotated[IndexStudioPreviewRequest, Body()],
 ) -> IndexStudioPreviewResponse:
     return await run_in_threadpool(
-        _with_runtime,
+        _call_service,
         index_studio_preview,
         identifier,
         definition_uid,
         request,
     )
-
-
-def _with_runtime(function, *args, **kwargs):
-    _require_core_runtime()
-    return _call_service(function, *args, **kwargs)
 
 
 def _call_service(function, *args, **kwargs):
@@ -232,19 +227,6 @@ def _call_service(function, *args, **kwargs):
         raise
     except Exception as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-
-
-def _require_core_runtime() -> None:
-    try:
-        require_core_markets_runtime()
-    except MarketsRuntimeStarting as exc:
-        raise HTTPException(
-            status_code=503,
-            detail=str(exc),
-            headers={"Retry-After": str(RUNTIME_RETRY_AFTER_SECONDS)},
-        ) from exc
-    except MarketsRuntimeFailed as exc:
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
 
 
 __all__ = ["router"]

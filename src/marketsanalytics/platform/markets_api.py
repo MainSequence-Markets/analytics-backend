@@ -89,20 +89,27 @@ def filter_all(
     fetch: Callable[..., list[T]],
     *,
     page_size: int = ROW_BATCH_SIZE,
+    max_rows: int | None = None,
     **filters: Any,
 ) -> list[T]:
     """Read every row a ``filter`` call matches, one bounded page per call.
 
-    Pages are ordered by ``uid`` unless ``order_by`` is given, so offsets are stable.
+    Pages are ordered by ``uid`` unless ``order_by`` is given, so offsets are stable. With
+    ``max_rows`` the read stops there; without it, more than ``MAX_ROW_PAGES`` pages fail.
     """
 
     filters.setdefault("order_by", "uid")
     rows: list[T] = []
     for page in range(MAX_ROW_PAGES):
-        batch = list(fetch(limit=page_size, offset=page * page_size, **filters))
-        rows.extend(batch)
-        if len(batch) < page_size:
+        size = page_size if max_rows is None else min(page_size, max_rows - len(rows))
+        if size <= 0:
             return rows
+        batch = list(fetch(limit=size, offset=len(rows), **filters))
+        rows.extend(batch)
+        if len(batch) < size:
+            return rows
+    if max_rows is not None:
+        return rows
     raise ValueError(
         f"More than {MAX_ROW_PAGES * page_size:,} Markets rows match one request; narrow it."
     )

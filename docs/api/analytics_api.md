@@ -52,7 +52,13 @@ registries and portfolio time series through the Markets API, not through MetaTa
 - Portfolio values and latest weights come from `MarketsClient.portfolio_values` and
   `portfolio_weights` (`GET /api/v1/portfolio/values/` and `/weights/`), which read each
   portfolio from the table the Markets portfolio dataset catalog records for it, so portfolios a
-  provider keeps in its own namespace read like Markets-owned ones.
+  provider keeps in its own namespace read like Markets-owned ones. A `value_row_limit` above
+  the values frame's 5,000-row page is read in `offset` pages by `MarketsClient` and returned as
+  one frame. Rows are ordered by (`time_index`, `portfolio_identifier`) and the merged batches
+  are cut to the limit in that order, so a request that reaches its limit keeps the earliest
+  rows across all portfolios.
+- Asset names and tickers come from each asset's latest snapshot through
+  `AssetSnapshots.latest(asset_identifiers=...)`, one call batched by 500 on the Markets side.
 - Index Studio's formula activate, retire and preview call the Markets index formula routes; the
   preview's epoch-millisecond times are returned as ISO times.
 - Row calls are set based: uid batches of at most 500, filter pages of 500, portfolio frame
@@ -61,10 +67,10 @@ registries and portfolio time series through the Markets API, not through MetaTa
 | Route family | Markets access |
 | --- | --- |
 | Portfolio groups search, selected groups, selected portfolios | Markets API only |
-| Portfolio values, rolling leaders, correlation, overview and performance sections | Markets API; a `value_row_limit` above 5,000 also waits for the core runtime |
-| Latest weights, holdings and token-exposure sections, weights by token | Markets API; asset names and tickers (`include_asset_detail`) wait for the core runtime |
+| Portfolio values, rolling leaders, correlation, overview, performance and relative sections | Markets API only, at any `value_row_limit` |
+| Latest weights, holdings and token-exposure sections, weights by token | Markets API only, with or without `include_asset_detail` |
 | Market-data sets, curve search | Markets API only (`msm_pricing.api` composites) |
-| Portfolio curve links | Markets API; asset names wait for the core runtime |
+| Portfolio curve links | Markets API only |
 | Index Studio (12 routes) | Markets API; the observable picker also reads column metadata from MetaTables |
 | Holders by assets | Core runtime |
 | Quality counts, maturity buckets, missing maturity rows; exposure, maturity and diagnostics sections | Pricing runtime, row calls on it |
@@ -83,9 +89,6 @@ so their read path is the one they had before ADR 0047.
 
 They remain on the runtime because the Markets API has nothing for what they read yet:
 
-- asset names and tickers in batch (`AssetSnapshotsStorage`; Markets returns the current
-  snapshot only one asset at a time) and values requests above the 5,000 rows the values frame
-  returns without paging: `api/app/services/markets_runtime_reads.py`;
 - portfolios holding given assets, with their groups (reverse lookup, catalog-aware):
   `api/app/services/portfolio_analytics/holdings.py`, which still reads the core
   `PortfolioWeightsStorage` only;
@@ -222,8 +225,8 @@ person in the browser.
   groups and weights for the holders lookup, pricing registries, curves and fixings, and the
   daily Index values that Valmer registers there) and on `valmer_connectors` (Valmer asset
   details and price vectors). It needs no Writer on any Markets table: Index Studio no longer
-  writes the Index formula tables directly. A values request above 5,000 rows also reads the
-  provider tables the portfolio dataset catalog records for catalogued portfolios.
+  writes the Index formula tables directly, and it needs no Reader on provider portfolio
+  tables: the Markets API reads catalogued portfolios as the Markets workload.
 - A re-created release has a new workload User, which needs the same grants and constant entries
   again.
 
@@ -241,9 +244,12 @@ Push only after:
   ([MetaTables #33](https://github.com/mainsequence-projects/MetaTables/issues/33)) does not
   apply;
 - the Markets deployment runs ms-markets 3.0.0 with its migration applied through revision
-  `0022`: the Markets API then serves the remote row routes (`/api/v1/rows/`), the portfolio
-  dataset catalog and the multi-portfolio values and weights frames this API calls, and the
-  runtime routes find the `0021` and `0022` tables and columns that 3.0 reads;
+  `0022`: the Markets API then serves the remote row routes (`/api/v1/rows/`, including
+  `AssetSnapshots.latest`), the portfolio dataset catalog and the multi-portfolio values (with
+  `offset` paging) and weights frames this API calls, and the runtime routes find the `0021`
+  and `0022` tables and columns that 3.0 reads. A 3.0 development build of the Markets API
+  that predates `AssetSnapshots.latest` and the values `offset` answers the first with 404 and
+  ignores the second, which would repeat the first page of a values request above 5,000 rows;
 - the Valmer deployment runs the release the vendored wheel was built from, with its migration
   applied. A table that does not exist yet fails the routes that read it;
 - `MARKETS_REGISTRY_WRITERS` lists the workload User (see [Access](#access)).

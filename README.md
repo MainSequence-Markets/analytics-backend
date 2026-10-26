@@ -85,12 +85,13 @@ Push only after:
 
 - the Environment's MetaTables API runs 0.1.57 or later (see [Run](#run));
 - its Markets deployment runs ms-markets 3.0.0 with its migration applied through revision
-  `0022`, so the Markets API serves the remote row routes, the portfolio dataset catalog and
-  the multi-portfolio values and weights frames, and its Valmer deployment runs the release the
-  vendored wheel was built from, with its migration applied;
+  `0022`, so the Markets API serves the remote row routes (including `AssetSnapshots.latest`),
+  the portfolio dataset catalog and the multi-portfolio values (with `offset` paging) and
+  weights frames, and its Valmer deployment runs the release the vendored wheel was built from,
+  with its migration applied;
 - the release's workload User has Reader on the `mainsequence.markets` and `valmer_connectors`
   MetaTables namespaces, which the routes still on the runtime read (fixed income, curve
-  scenarios, Single Security, maturity data, holders, asset names);
+  scenarios, Single Security, maturity data, holders);
 - the Environment's Markets `MARKETS_REGISTRY_WRITERS` constant lists that User's uid under
   `index` and `formula-index`, the Markets resources Index Studio's save, activate and retire
   routes write through the Markets API. The User needs no Writer on any Markets table.

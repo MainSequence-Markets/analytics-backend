@@ -1,15 +1,14 @@
 """Portfolio Analytics application endpoints.
 
-Portfolio groups, selection, values and latest weights read Markets through the Markets API
-(ms-markets ADR 0047); they need no local Markets runtime, except for what the Markets API
-cannot serve yet:
+Portfolio groups, selection, values and latest weights, market-data sets, curve search and
+portfolio curve links read Markets through the Markets API (ms-markets ADR 0047); they need
+no local Markets runtime, except for what the Markets API cannot serve yet:
 
 - asset names and tickers (``include_asset_detail``) and values requests above the values
   frame's 5,000 rows wait for the core runtime (``api.app.services.markets_runtime_reads``);
-- the maturity, exposure and diagnostics sections (Valmer quotes and pricing details), the
-  pricing registries and every curve-scenario route (a valuation context of curves,
-  observations and fixings) wait for the pricing runtime and run their row calls on it
-  (``runtime_row_calls``), as before.
+- the maturity, exposure and diagnostics sections (Valmer quotes and pricing details) and
+  every curve-scenario route (a valuation context of curves, observations and fixings) wait
+  for the pricing runtime and run their row calls on it (``runtime_row_calls``), as before.
 """
 
 from __future__ import annotations
@@ -384,7 +383,7 @@ def market_data_sets(request: MarketDataSetListRequest) -> TabularFrameResponse:
     return _call_frame(
         "pricingMarketDataSetsFrame",
         lambda: curve_controller.market_data_sets_frame(include_inactive=request.include_inactive),
-        runtime="pricing",
+        runtime=None,
     )
 
 
@@ -400,7 +399,7 @@ def curves_search(request: CurveSearchRequest) -> TabularFrameResponse:
             query=request.query,
             limit=request.limit,
         ),
-        runtime="pricing",
+        runtime=None,
     )
 
 
@@ -415,6 +414,8 @@ def curves_search(request: CurveSearchRequest) -> TabularFrameResponse:
     ),
 )
 def portfolio_curve_links(request: CurveScenarioRequest) -> TabularFrameResponse:
+    # Registry and pricing-detail reads go through the Markets API; asset names and tickers
+    # in the link rows still need the core runtime.
     return _call_frame(
         "portfolioCurveLinksFrame",
         lambda: curve_controller.portfolio_curve_links_frame(
@@ -424,7 +425,7 @@ def portfolio_curve_links(request: CurveScenarioRequest) -> TabularFrameResponse
             valuation_date=request.valuation_date,
             market_data_set=request.market_data_set,
         ),
-        runtime="pricing",
+        runtime="core",
     )
 
 

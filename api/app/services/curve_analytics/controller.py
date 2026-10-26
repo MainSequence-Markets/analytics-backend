@@ -775,7 +775,11 @@ def market_data_sets_table(
     include_inactive: bool = False,
     limit: int = 500,
 ) -> pd.DataFrame:
-    """Return pricing market-data sets available to curve workflows."""
+    """Return pricing market-data sets available to curve workflows.
+
+    ``PricingMarketDataSet.filter`` runs on the Markets API, or on the attached runtime
+    inside the curve-scenario routes (ms-markets ADR 0047).
+    """
 
     from msm_pricing.api.market_data_bindings import PricingMarketDataSet
 
@@ -826,7 +830,11 @@ def market_data_sets_frame(
 
 
 def curves_search_frame(*, query: str = "", limit: int = 25) -> TabularFrameResponse:
-    """Return active pricing curves for the Shock Studio supplemental selector."""
+    """Return active pricing curves for the Shock Studio supplemental selector.
+
+    ``Curve.list`` runs on the Markets API, which returns its page as JSON; each result is
+    validated back into a ``Curve`` row.
+    """
 
     from msm_pricing.api.curves import Curve
 
@@ -835,6 +843,10 @@ def curves_search_frame(*, query: str = "", limit: int = 25) -> TabularFrameResp
         search=str(query).strip() or None,
         status=ACTIVE_MARKET_DATA_SET_STATUS,
     )
+    curves = [
+        row if isinstance(row, Curve) else Curve.model_validate(row)
+        for row in payload["results"]
+    ]
     records = [
         {
             "curve_identifier": str(row.unique_identifier),
@@ -845,7 +857,7 @@ def curves_search_frame(*, query: str = "", limit: int = 25) -> TabularFrameResp
             "status": str(row.status),
             "uid": str(row.uid),
         }
-        for row in payload["results"]
+        for row in curves
     ]
     frame = _with_columns(pd.DataFrame(records), CURVE_SEARCH_COLUMNS)
     return dataframe_to_tabular_frame(

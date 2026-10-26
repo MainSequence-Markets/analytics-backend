@@ -5,6 +5,9 @@ identity installed there picks its mode from the environment: any hosted deploym
 selects signed caller assertions. The markers are removed before a test module imports the app,
 so the suite always builds the local-mode app. Tests that need the hosted mode build their own
 app with ``create_app()`` under a simulated deployment environment.
+
+``create_app()`` also selects the Markets API as the backend of ``msm.api`` row calls; every
+test runs with an offline stand-in instead, so no test can reach a Markets API.
 """
 
 from __future__ import annotations
@@ -79,3 +82,32 @@ def local_caller(monkeypatch) -> LocalCaller:
         SimpleNamespace(get=caller.users_me, RequestException=requests.RequestException),
     )
     return caller
+
+
+class _OfflineMarketsApi:
+    """The remote row backend while a test runs: the suite never calls the Markets API."""
+
+    def call(self, resource, operation, arguments):
+        raise AssertionError(
+            f"A test reached the Markets API ({resource}.{operation}); patch the row call or "
+            "use the FakeMarketsApi of tests/test_markets_api_boundary.py."
+        )
+
+
+@pytest.fixture(autouse=True)
+def _offline_markets_api():
+    """Replace the process's Markets API backend, which ``create_app()`` selects.
+
+    Without this, a row call a test forgot to patch would discover and call the Markets API
+    of the developer's signed-in Environment.
+    """
+
+    from msm.api import remote
+
+    previous = remote.active_remote_backend()
+    remote.use_remote_backend(_OfflineMarketsApi())
+    yield
+    if previous is None:
+        remote.use_runtime_backend()
+    else:
+        remote.use_remote_backend(previous)

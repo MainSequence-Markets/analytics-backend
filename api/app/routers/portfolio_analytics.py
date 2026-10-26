@@ -4,8 +4,8 @@ Portfolio groups, selection, values and latest weights, market-data sets, curve 
 portfolio curve links read Markets through the Markets API (ms-markets ADR 0047); they need
 no local Markets runtime, except for what the Markets API cannot serve yet:
 
-- asset names and tickers (``include_asset_detail``) and values requests above the values
-  frame's 5,000 rows wait for the core runtime (``api.app.services.markets_runtime_reads``);
+- values requests above the values frame's 5,000 rows wait for the core runtime
+  (``api.app.services.markets_runtime_reads``);
 - the maturity, exposure and diagnostics sections (Valmer quotes and pricing details) and
   every curve-scenario route (a valuation context of curves, observations and fixings) wait
   for the pricing runtime and run their row calls on it (``runtime_row_calls``), as before.
@@ -238,7 +238,7 @@ def latest_weights(request: PortfolioSelectionRequest) -> TabularFrameResponse:
             portfolio_uids=request.portfolio_uids,
             include_asset_detail=request.include_asset_detail,
         ),
-        runtime="core" if request.include_asset_detail else None,
+        runtime=None,
     )
 
 
@@ -414,8 +414,6 @@ def curves_search(request: CurveSearchRequest) -> TabularFrameResponse:
     ),
 )
 def portfolio_curve_links(request: CurveScenarioRequest) -> TabularFrameResponse:
-    # Registry and pricing-detail reads go through the Markets API; asset names and tickers
-    # in the link rows still need the core runtime.
     return _call_frame(
         "portfolioCurveLinksFrame",
         lambda: curve_controller.portfolio_curve_links_frame(
@@ -425,7 +423,7 @@ def portfolio_curve_links(request: CurveScenarioRequest) -> TabularFrameResponse
             valuation_date=request.valuation_date,
             market_data_set=request.market_data_set,
         ),
-        runtime="core",
+        runtime=None,
     )
 
 
@@ -486,8 +484,7 @@ def selection_snapshot(request: PortfolioSnapshotRequest) -> PortfolioSnapshotRe
             "pricing"
             if needs_pricing
             else "core"
-            if (include_portfolio_weights and request.include_asset_detail)
-            or (include_portfolio_values and _values_runtime(request.value_row_limit))
+            if include_portfolio_values and _values_runtime(request.value_row_limit)
             else None
         )
         if runtime is not None:
@@ -891,8 +888,8 @@ def _call_frame(
 ) -> TabularFrameResponse:
     """Build one frame, after the local Markets runtime stage it still needs, if any.
 
-    ``None``: Markets API only. ``"core"``: also reads asset names and tickers or a large
-    values request on the core runtime. ``"pricing"``: a route that keeps its pre-ADR 0047
+    ``None``: Markets API only. ``"core"``: also reads a large values request on the core
+    runtime. ``"pricing"``: a route that keeps its pre-ADR 0047
     path, with its row calls on the attached runtime.
     """
 

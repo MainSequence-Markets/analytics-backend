@@ -32,7 +32,7 @@ REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 # The only modules that still compile SQL on Markets tables or attach them, and why. Each
 # leaves this list when Markets serves what it reads.
 REMAINING_DIRECT_MARKETS_ACCESS = {
-    # Asset names and tickers in batch; values above the 5,000-row values frame.
+    # Values above the 5,000-row values frame.
     "api/app/services/markets_runtime_reads.py",
     # Portfolios holding given assets (reverse lookup), with their groups.
     "api/app/services/portfolio_analytics/holdings.py",
@@ -208,6 +208,39 @@ def test_market_data_sets_and_curve_search_use_the_pricing_composites(markets_ap
     assert markets_api_fake.calls[1][2] == {"limit": 25, "search": "tiie", "status": "ACTIVE"}
 
 
+def test_asset_names_and_tickers_come_from_asset_snapshots_latest(markets_api_fake) -> None:
+    asset_uid = _uid()
+    markets_api_fake.on(
+        "asset-snapshots",
+        "latest",
+        lambda args: [
+            {
+                "asset_uid": asset_uid,
+                "asset_identifier": "M_BONOS_310529",
+                "asset_type": "bond",
+                "snapshot_time": "2026-06-30T00:00:00+00:00",
+                "name": "Bono M 310529",
+                "ticker": "M 310529",
+            },
+            {"asset_uid": _uid(), "asset_identifier": "NO_SNAPSHOT", "asset_type": "bond"},
+        ],
+    )
+
+    details = snapshot._asset_details_by_identifier(["M_BONOS_310529", "NO_SNAPSHOT", None, ""])
+
+    assert markets_api_fake.calls == [
+        ("asset-snapshots", "latest", {"asset_identifiers": ["M_BONOS_310529", "NO_SNAPSHOT"]})
+    ]
+    assert details["M_BONOS_310529"] == {
+        "asset_uid": asset_uid,
+        "asset_identifier": "M_BONOS_310529",
+        "asset_type": "bond",
+        "asset_name": "Bono M 310529",
+        "asset_ticker": "M 310529",
+    }
+    assert details["NO_SNAPSHOT"]["asset_name"] is None
+
+
 def test_curve_bindings_by_binding_key_are_a_remote_row_operation(markets_api_fake) -> None:
     from msm_pricing.api.market_data_bindings import PricingMarketDataSetCurveBinding
 
@@ -254,9 +287,17 @@ def _no_runtime(**_kwargs: Any) -> None:
             snapshot,
             "latest_weights_frame",
         ),
+        # Asset names and tickers come from AssetSnapshots.latest on the Markets API.
+        ("/latest-weights", {"group_uids": []}, snapshot, "latest_weights_frame"),
         ("/portfolio-values", {"group_uids": []}, snapshot, "portfolio_values_frame"),
         ("/market-data-sets", {}, curve_controller, "market_data_sets_frame"),
         ("/curves/search", {"query": "tiie"}, curve_controller, "curves_search_frame"),
+        (
+            "/curves/portfolio-links",
+            {"group_uids": [], "valuation_date": "2026-06-30"},
+            curve_controller,
+            "portfolio_curve_links_frame",
+        ),
     ],
 )
 def test_markets_api_routes_never_wait_for_the_runtime(
@@ -279,7 +320,7 @@ def test_markets_api_routes_never_wait_for_the_runtime(
     assert reached == [True]
 
 
-def test_routes_that_read_asset_names_or_large_values_wait_only_for_the_core_runtime(
+def test_routes_that_read_large_values_wait_only_for_the_core_runtime(
     monkeypatch,
 ) -> None:
     from msm.api.assets import Asset
@@ -294,29 +335,22 @@ def test_routes_that_read_asset_names_or_large_values_wait_only_for_the_core_run
         backends.append(remote_backend_for(Asset))
         return snapshot.errors_frame([])
 
-    monkeypatch.setattr(snapshot, "latest_weights_frame", frame)
     monkeypatch.setattr(snapshot, "portfolio_values_frame", frame)
-    monkeypatch.setattr(curve_controller, "portfolio_curve_links_frame", frame)
     app = FastAPI()
     app.include_router(portfolio_router.router)
     client = TestClient(app)
 
-    client.post("/workspace/portfolio-analytics/latest-weights", json={"group_uids": []})
-    client.post(
+    response = client.post(
         "/workspace/portfolio-analytics/portfolio-values",
         json={"group_uids": [], "value_row_limit": snapshot.MARKETS_VALUES_FRAME_LIMIT + 1},
     )
-    links = client.post(
-        "/workspace/portfolio-analytics/curves/portfolio-links",
-        json={"group_uids": [], "valuation_date": "2026-06-30"},
-    )
 
-    assert links.status_code == 200
-    assert stages == ["core", "core", "core"]
-    # Their row calls still go to the Markets API; only the gap reads use the runtime.
+    assert response.status_code == 200
+    assert stages == ["core"]
+    # Its row calls still go to the Markets API; only the gap read uses the runtime.
     from msm.api.remote import active_remote_backend
 
-    assert backends == [active_remote_backend()] * 3
+    assert backends == [active_remote_backend()]
 
 
 def test_pricing_routes_run_their_row_calls_on_the_attached_runtime(monkeypatch) -> None:

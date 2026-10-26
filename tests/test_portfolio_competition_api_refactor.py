@@ -701,7 +701,9 @@ def test_portfolio_values_above_the_frame_limit_still_read_the_runtime(monkeypat
     assert values.loc[0, "portfolio_uid"] == str(uuid.UUID(int=1))
 
 
-def test_latest_weights_without_asset_detail_never_read_the_runtime(monkeypatch):
+def test_latest_weights_without_asset_detail_never_read_asset_snapshots(monkeypatch):
+    from msm.api.assets import AssetSnapshots
+
     monkeypatch.setattr(
         snapshot,
         "_latest_weights_rows",
@@ -710,9 +712,9 @@ def test_latest_weights_without_asset_detail_never_read_the_runtime(monkeypatch)
         ],
     )
     monkeypatch.setattr(
-        snapshot.markets_runtime_reads,
-        "asset_display_details",
-        lambda identifiers: pytest.fail("asset names are read only when asked for"),
+        AssetSnapshots,
+        "latest",
+        classmethod(lambda cls, **_kwargs: pytest.fail("asset names are read only when asked for")),
     )
     portfolios = pd.DataFrame(
         [{"portfolio_uid": str(uuid.UUID(int=7)), "portfolio_identifier": "p1", "portfolio": "P1"}]

@@ -3,8 +3,9 @@
 Portfolio values and latest weights are read through the Markets API (ms-markets ADR 0047):
 ``GET /portfolio/values/`` and ``GET /portfolio/weights/`` read each portfolio from the
 table the Markets portfolio dataset catalog records for it, so portfolios a provider keeps
-in its own namespace read the same as Markets-owned ones. Asset names and tickers, and
-values requests above the frame's row limit, still read the local Markets runtime
+in its own namespace read the same as Markets-owned ones. Asset names and tickers come
+from each asset's latest snapshot through ``AssetSnapshots.latest``. Values requests above
+the frame's row limit still read the local Markets runtime
 (``api.app.services.markets_runtime_reads``).
 """
 
@@ -61,7 +62,7 @@ _LATEST_WEIGHTS_IN_FLIGHT: dict[_LatestWeightsCacheKey, "_InFlightLatestWeights"
 @dataclass
 class _LatestWeightsBundle:
     rows: tuple[dict[str, Any], ...]
-    # ``None`` until a caller asks for asset detail, which reads the local runtime.
+    # ``None`` until a caller asks for asset detail (one more Markets API call).
     asset_details: dict[str, dict[str, Any]] | None = None
 
 
@@ -818,16 +819,28 @@ def _copy_latest_weights_bundle(bundle: _LatestWeightsBundle) -> _LatestWeightsB
 
 
 def _asset_details_by_identifier(asset_identifiers: Sequence[Any]) -> dict[str, dict[str, Any]]:
-    """Asset uid, type, name and ticker, read on the local runtime.
+    """Asset uid, type, name and ticker from each asset's latest snapshot.
 
-    The Markets API returns asset names and tickers (the latest asset snapshot) for one asset
-    at a time only, so this batch read stays in ``markets_runtime_reads``.
+    ``AssetSnapshots.latest`` reads them in one Markets API call (batched by 500 there);
+    assets without a snapshot keep ``None`` name and ticker, unknown assets are left out.
     """
+
+    from msm.api.assets import AssetSnapshots
 
     identifiers = list(dict.fromkeys(_non_empty_strings(asset_identifiers)))
     if not identifiers:
         return {}
-    return markets_runtime_reads.asset_display_details(identifiers)
+    return {
+        str(row.asset_identifier): {
+            "asset_uid": _string_or_none(row.asset_uid),
+            "asset_identifier": _string_or_none(row.asset_identifier),
+            "asset_type": _string_or_none(row.asset_type),
+            "asset_name": _string_or_none(row.name),
+            "asset_ticker": _string_or_none(row.ticker),
+        }
+        for row in AssetSnapshots.latest(asset_identifiers=identifiers)
+        if row.asset_identifier
+    }
 
 
 def _portfolio_values_rows(

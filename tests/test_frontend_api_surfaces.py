@@ -226,14 +226,19 @@ def test_exposure_snapshot_waits_for_pricing_runtime(monkeypatch) -> None:
     assert captured["include_portfolio_values"] is False
 
 
-def test_token_exposure_snapshot_uses_core_runtime_without_maturity_reads(monkeypatch) -> None:
+def test_token_exposure_snapshot_reads_the_markets_api_only(monkeypatch) -> None:
     captured: dict[str, object] = {}
 
     def fake_build_selection_snapshot(**kwargs):
         captured.update(kwargs)
         return snapshot.SelectionSnapshot(group_uids=["group-1"])
 
-    monkeypatch.setattr(portfolio_router, "require_core_markets_runtime", lambda **_kwargs: None)
+    # Weights and asset names come from the Markets API (AssetSnapshots.latest).
+    monkeypatch.setattr(
+        portfolio_router,
+        "require_core_markets_runtime",
+        _no_runtime("token exposure reads the Markets API only"),
+    )
     monkeypatch.setattr(
         portfolio_router,
         "require_markets_runtime",
@@ -350,17 +355,17 @@ def test_snapshot_returns_503_while_runtime_is_starting(monkeypatch) -> None:
 
     monkeypatch.setattr(
         portfolio_router,
-        "require_core_markets_runtime",
+        "require_markets_runtime",
         fake_require_runtime,
     )
     test_app = FastAPI()
     test_app.include_router(portfolio_router.router)
 
     with TestClient(test_app) as client:
-        # Holdings with asset detail read asset names on the core runtime.
+        # Exposures read Valmer maturity data on the pricing runtime.
         response = client.post(
             "/workspace/portfolio-analytics/snapshot",
-            json={"group_uids": ["group-1"], "sections": ["holdings"]},
+            json={"group_uids": ["group-1"], "sections": ["exposures"]},
         )
 
     assert response.status_code == 503

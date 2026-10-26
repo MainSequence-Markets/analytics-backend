@@ -41,7 +41,7 @@ Security and Index Studio. Weekly fund extraction and update-state APIs belong t
   with view on the `MainSequenceMarkets` branch; Index Studio's writes need that User in the
   Markets `MARKETS_REGISTRY_WRITERS` constant under `index` and `formula-index`. The routes still
   on the runtime need Reader on the `mainsequence.markets` and `valmer_connectors` namespaces;
-  grants are made in MetaTables, never in the workflow file. That API must run 0.1.35 or later,
+  grants are made in MetaTables, never in the workflow file. That API must run 0.1.57 or later,
   the client's release. See [Deployment](docs/api/analytics_api.md#deployment).
 - The test suite runs offline: it stubs MetaTables execution, the Markets API and caller
   authentication and never calls the platform.

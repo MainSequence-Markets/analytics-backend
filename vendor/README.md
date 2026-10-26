@@ -3,8 +3,12 @@
 `valmer_connectors-0.1.48-py3-none-any.whl` is an unmodified build of `valmer-connectors` 0.1.48,
 release commit `c55fc4e06c32e2965f31fc0a064b97835f93e9e7`. Valmer's push tags that release; the
 tag must point at this commit. The wheel's metadata requires `mainsequence>=9.0.24,<10`,
-`mainsequence-metatable>=0.1.34,<0.2` and `ms-markets==2.2.10`, the same specifiers as this
-project's pins. It installs only the `valmer_connectors` package, byte-identical to
+`mainsequence-metatable>=0.1.34,<0.2` and `ms-markets==2.2.10`. The project now requires
+`mainsequence>=9.0.29,<10`, `mainsequence-metatable>=0.1.57,<0.2` and `ms-markets==3.0.0`
+(ms-markets ADR 0047), so this wheel no longer resolves with it: vendor a Valmer build that
+requires ms-markets 3.0.0 before regenerating `uv.lock` and `requirements.txt`.
+`tests/test_vendored_valmer_wheel.py` marks the specifier check as an expected failure until
+then. It installs only the `valmer_connectors` package, byte-identical to
 `src/valmer_connectors` at that commit.
 
 Wheel SHA-256:

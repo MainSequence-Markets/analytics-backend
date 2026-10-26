@@ -235,14 +235,18 @@ branch access go away; only view on `MainSequenceMarkets` and the constant entri
 
 Push only after:
 
-- the Environment's MetaTables API runs 0.1.35 or later. MetaTables releases its API and clients
-  together, and this API uses the 0.1.35 client. That client ignores unknown `/runtime-context/`
-  fields, so the 0.1.20 client's failure against older APIs
-  ([MetaTables #33](https://github.com/mainsequence-projects/MetaTables/issues/33)) no longer
-  applies;
-- the Markets deployment runs ms-markets 2.2.10 and the Valmer deployment runs the release the
-  vendored wheel was built from, each with its migration applied. A table that does not exist
-  yet fails the routes that read it.
+- the Environment's MetaTables API runs 0.1.57 or later. MetaTables releases its API and clients
+  together, and this API uses the 0.1.57 client that ms-markets 3.0 requires. That client ignores
+  unknown `/runtime-context/` fields, so the 0.1.20 client's failure against older APIs
+  ([MetaTables #33](https://github.com/mainsequence-projects/MetaTables/issues/33)) does not
+  apply;
+- the Markets deployment runs ms-markets 3.0.0 with its migration applied through revision
+  `0022`: the Markets API then serves the remote row routes (`/api/v1/rows/`), the portfolio
+  dataset catalog and the multi-portfolio values and weights frames this API calls, and the
+  runtime routes find the `0021` and `0022` tables and columns that 3.0 reads;
+- the Valmer deployment runs the release the vendored wheel was built from, with its migration
+  applied. A table that does not exist yet fails the routes that read it;
+- `MARKETS_REGISTRY_WRITERS` lists the workload User (see [Access](#access)).
 
 ### No migration Job
 

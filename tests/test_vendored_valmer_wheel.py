@@ -14,6 +14,7 @@ import zipfile
 from email.parser import Parser
 from pathlib import Path
 
+import pytest
 from packaging.requirements import Requirement
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
@@ -59,6 +60,14 @@ def test_uv_lock_and_the_vendor_readme_record_the_wheel_s_sha256() -> None:
     assert f"`{digest}`" in (REPOSITORY_ROOT / "vendor" / "README.md").read_text(encoding="utf-8")
 
 
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "The vendored Valmer 0.1.48 wheel requires ms-markets==2.2.10 and older mainsequence "
+        "and MetaTables floors than this project's ms-markets 3.0.0 pins; vendor a Valmer "
+        "build for ms-markets 3.0.0, then remove this marker."
+    ),
+)
 def test_the_floor_follows_the_wheel_and_both_require_the_same_releases() -> None:
     version, wheel_requirements = _wheel_version_and_requirements()
     project = _project_requirements()

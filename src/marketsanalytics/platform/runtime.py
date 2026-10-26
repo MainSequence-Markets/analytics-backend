@@ -8,9 +8,9 @@ Under ms-markets ADR 0047 the API reads portfolio groups, selection, values and
 weights, Index Studio and the pricing registries through the Markets API
 (``markets_api``). This runtime remains for the routes the Markets API cannot
 serve yet: Valmer-backed fixed income and maturity data, curve scenarios and
-single security (pricing stage), and the holders lookup and values requests
-above the values frame's limit (core stage). It attaches only when one of
-those routes, or the runtime status route, asks for it.
+single security (pricing stage), and the holders lookup (core stage). It
+attaches only when one of those routes, or the runtime status route, asks
+for it.
 
 Pass **concrete** SQLAlchemy/storage classes — string selectors do NOT resolve
 through this path (they'd raise ``Unknown markets MetaTable model``).
@@ -53,24 +53,19 @@ def markets_analytics_models() -> list[Any]:
     The row calls the curve-scenario and fixed-income routes run on this runtime
     need the portfolio, group and Index formula tables; the holders lookup reads
     ``PortfolioWeightsStorage``; ``AssetSnapshots.latest``, run on this runtime by
-    the pricing routes, reads ``AssetSnapshotsStorage``; a
-    values request above the Markets values frame's limit reads the portfolio
-    dataset catalog (``PortfolioDatasetAvailabilityTable``) and ``PortfoliosStorage``.
+    the pricing routes, reads ``AssetSnapshotsStorage``. Portfolio values come from
+    the Markets API on every route, so ``PortfoliosStorage`` is not attached.
     """
     from msm.models import (
         IndexDatasetAvailabilityTable,
         IndexFormulaDefinitionTable,
         IndexFormulaInputTable,
-        PortfolioDatasetAvailabilityTable,
         PortfolioGroupMembershipTable,
         PortfolioGroupTable,
         PortfolioTable,
     )
     from msm.time_index.assets.storage import AssetSnapshotsStorage
-    from msm_portfolios.time_index.portfolios.storage import (
-        PortfoliosStorage,
-        PortfolioWeightsStorage,
-    )
+    from msm_portfolios.time_index.portfolios.storage import PortfolioWeightsStorage
 
     return [
         PortfolioTable,
@@ -78,8 +73,6 @@ def markets_analytics_models() -> list[Any]:
         PortfolioGroupMembershipTable,
         AssetSnapshotsStorage,
         PortfolioWeightsStorage,
-        PortfoliosStorage,
-        PortfolioDatasetAvailabilityTable,
         IndexFormulaDefinitionTable,
         IndexFormulaInputTable,
         IndexDatasetAvailabilityTable,

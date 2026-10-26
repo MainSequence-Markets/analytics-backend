@@ -653,11 +653,6 @@ def test_portfolio_values_come_from_the_markets_values_frame_within_its_limit(mo
 
     monkeypatch.setattr(snapshot, "markets_client", FakeMarketsClient)
     monkeypatch.setattr(snapshot, "PORTFOLIO_FRAME_BATCH_SIZE", 1)
-    monkeypatch.setattr(
-        snapshot.markets_runtime_reads,
-        "portfolio_values_beyond_frame_limit",
-        lambda *args, **kwargs: pytest.fail("a request within the frame limit uses the Markets API"),
-    )
     portfolios = pd.DataFrame(
         [
             {"portfolio_uid": str(uuid.UUID(int=1)), "portfolio_identifier": "p1", "portfolio": "P1"},
@@ -676,29 +671,60 @@ def test_portfolio_values_come_from_the_markets_values_frame_within_its_limit(mo
     assert set(values["portfolio_name"]) == {"P1", "P2"}
 
 
-def test_portfolio_values_above_the_frame_limit_still_read_the_runtime(monkeypatch):
-    captured = {}
+def test_portfolio_values_above_the_frame_limit_page_through_the_markets_api(monkeypatch):
+    """A limit above 5,000 rows is read in offset pages by MarketsClient, as one frame."""
 
-    def beyond_limit(identifiers, *, start, end, limit):
-        captured.update(identifiers=identifiers, limit=limit)
-        return [{"time_index": dt.datetime(2026, 1, 1, tzinfo=dt.UTC), "portfolio_identifier": "p1", "close": 1.0}]
+    from msm.client import MarketsClient
 
-    monkeypatch.setattr(
-        snapshot.markets_runtime_reads, "portfolio_values_beyond_frame_limit", beyond_limit
-    )
-    monkeypatch.setattr(
-        snapshot,
-        "markets_client",
-        lambda: pytest.fail("the Markets values frame returns at most 5,000 rows"),
-    )
+    portfolio_uid = str(uuid.UUID(int=1))
+    stored = [
+        {
+            "time_index": (dt.datetime(2000, 1, 1, tzinfo=dt.UTC) + dt.timedelta(days=day)).isoformat(),
+            "portfolio_identifier": "p1",
+            "portfolio_uid": portfolio_uid,
+            "close": float(day),
+        }
+        for day in range(7_000)
+    ]
+    requests: list[dict] = []
+
+    class Response:
+        status_code = 200
+
+        def __init__(self, payload):
+            self.payload = payload
+
+        def json(self):
+            return self.payload
+
+    class Session:
+        def request(self, method, url, *, json=None, params=None, headers=None):
+            query = dict(params)
+            requests.append({"url": url, "limit": query["limit"], "offset": query.get("offset", 0)})
+            offset, limit = int(query.get("offset", 0)), int(query["limit"])
+            return Response(
+                {
+                    "columns": ["time_index", "portfolio_identifier", "portfolio_uid", "close"],
+                    "rows": stored[offset : offset + limit],
+                }
+            )
+
+    client = MarketsClient("https://markets.example.test", session=Session())
+    monkeypatch.setattr(snapshot, "markets_client", lambda: client)
     portfolios = pd.DataFrame(
-        [{"portfolio_uid": str(uuid.UUID(int=1)), "portfolio_identifier": "p1", "portfolio": "P1"}]
+        [{"portfolio_uid": portfolio_uid, "portfolio_identifier": "p1", "portfolio": "P1"}]
     )
+    limit = snapshot.MARKETS_VALUES_FRAME_LIMIT + 1_000
 
-    values = snapshot.load_portfolio_values(portfolios, limit=snapshot.MARKETS_VALUES_FRAME_LIMIT + 1)
+    values = snapshot.load_portfolio_values(portfolios, limit=limit)
 
-    assert captured == {"identifiers": ["p1"], "limit": snapshot.MARKETS_VALUES_FRAME_LIMIT + 1}
-    assert values.loc[0, "portfolio_uid"] == str(uuid.UUID(int=1))
+    assert [(call["limit"], call["offset"]) for call in requests] == [(5_000, 0), (1_000, 5_000)]
+    assert {call["url"] for call in requests} == {
+        "https://markets.example.test/api/v1/portfolio/values/"
+    }
+    assert len(values) == limit
+    # The earliest rows in time order, as one frame for every portfolio would return.
+    assert values["close"].tolist() == [float(day) for day in range(limit)]
 
 
 def test_latest_weights_without_asset_detail_never_read_asset_snapshots(monkeypatch):
@@ -2922,16 +2948,12 @@ def test_portfolio_competition_runtime_profile_is_limited_to_analytics():
         IndexDatasetAvailabilityTable,
         IndexFormulaDefinitionTable,
         IndexFormulaInputTable,
-        PortfolioDatasetAvailabilityTable,
         PortfolioGroupMembershipTable,
         PortfolioGroupTable,
         PortfolioTable,
     )
     from msm.time_index.assets.storage import AssetSnapshotsStorage
-    from msm_portfolios.time_index.portfolios.storage import (
-        PortfoliosStorage,
-        PortfolioWeightsStorage,
-    )
+    from msm_portfolios.time_index.portfolios.storage import PortfolioWeightsStorage
 
     models = runtime.markets_analytics_models()
 
@@ -2941,8 +2963,6 @@ def test_portfolio_competition_runtime_profile_is_limited_to_analytics():
         PortfolioGroupMembershipTable,
         AssetSnapshotsStorage,
         PortfolioWeightsStorage,
-        PortfoliosStorage,
-        PortfolioDatasetAvailabilityTable,
         IndexFormulaDefinitionTable,
         IndexFormulaInputTable,
         IndexDatasetAvailabilityTable,
@@ -3010,7 +3030,6 @@ def test_markets_analytics_runtime_schema_batches_use_canonical_resolvers():
         "CalendarTable",
         "SignalMetadataTable",
         "PortfolioTable",
-        "PortfolioDatasetAvailabilityTable",
         "PortfolioGroupTable",
         "PortfolioGroupMembershipTable",
         "AssetSnapshotsStorage",
@@ -3018,7 +3037,6 @@ def test_markets_analytics_runtime_schema_batches_use_canonical_resolvers():
         "ValmerVectorPricesStorage",
         "IndexValuesStorage_1d",
         "PortfolioWeightsStorage",
-        "PortfoliosStorage",
     ]
     assert batches["pricing"] == [
         "AssetTable",

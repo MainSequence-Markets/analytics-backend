@@ -24,6 +24,7 @@ from fastapi.testclient import TestClient
 
 from api.app.routers import portfolio_analytics as portfolio_router
 from api.app.services.curve_analytics import controller as curve_controller
+from api.app.services.portfolio_analytics import analytics
 from api.app.services.portfolio_sources.mexico_fund_competition import groups, snapshot
 from src.marketsanalytics.platform import markets_api
 
@@ -32,8 +33,6 @@ REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 # The only modules that still compile SQL on Markets tables or attach them, and why. Each
 # leaves this list when Markets serves what it reads.
 REMAINING_DIRECT_MARKETS_ACCESS = {
-    # Values above the 5,000-row values frame.
-    "api/app/services/markets_runtime_reads.py",
     # Portfolios holding given assets (reverse lookup), with their groups.
     "api/app/services/portfolio_analytics/holdings.py",
     # Valmer-backed fixed income: Valmer tables joined to AssetTable.
@@ -290,6 +289,14 @@ def _no_runtime(**_kwargs: Any) -> None:
         # Asset names and tickers come from AssetSnapshots.latest on the Markets API.
         ("/latest-weights", {"group_uids": []}, snapshot, "latest_weights_frame"),
         ("/portfolio-values", {"group_uids": []}, snapshot, "portfolio_values_frame"),
+        # MarketsClient pages a values request above the 5,000-row frame.
+        (
+            "/portfolio-values",
+            {"group_uids": [], "value_row_limit": 100_000},
+            snapshot,
+            "portfolio_values_frame",
+        ),
+        ("/rolling-leaders", {"group_uids": [], "value_row_limit": 20_000}, analytics, "rolling_leaders_frame"),
         ("/market-data-sets", {}, curve_controller, "market_data_sets_frame"),
         ("/curves/search", {"query": "tiie"}, curve_controller, "curves_search_frame"),
         (
@@ -318,39 +325,6 @@ def test_markets_api_routes_never_wait_for_the_runtime(
     assert response.status_code == 200
     assert response.json()["status"] == "ready"
     assert reached == [True]
-
-
-def test_routes_that_read_large_values_wait_only_for_the_core_runtime(
-    monkeypatch,
-) -> None:
-    from msm.api.assets import Asset
-    from msm.api.remote import remote_backend_for
-
-    stages: list[str] = []
-    backends: list[Any] = []
-    monkeypatch.setattr(portfolio_router, "require_core_markets_runtime", lambda **_: stages.append("core"))
-    monkeypatch.setattr(portfolio_router, "require_markets_runtime", _no_runtime)
-
-    def frame(**_kwargs):
-        backends.append(remote_backend_for(Asset))
-        return snapshot.errors_frame([])
-
-    monkeypatch.setattr(snapshot, "portfolio_values_frame", frame)
-    app = FastAPI()
-    app.include_router(portfolio_router.router)
-    client = TestClient(app)
-
-    response = client.post(
-        "/workspace/portfolio-analytics/portfolio-values",
-        json={"group_uids": [], "value_row_limit": snapshot.MARKETS_VALUES_FRAME_LIMIT + 1},
-    )
-
-    assert response.status_code == 200
-    assert stages == ["core"]
-    # Its row calls still go to the Markets API; only the gap read uses the runtime.
-    from msm.api.remote import active_remote_backend
-
-    assert backends == [active_remote_backend()]
 
 
 def test_pricing_routes_run_their_row_calls_on_the_attached_runtime(monkeypatch) -> None:

@@ -4,9 +4,7 @@ Portfolio values and latest weights are read through the Markets API (ms-markets
 ``GET /portfolio/values/`` and ``GET /portfolio/weights/`` read each portfolio from the
 table the Markets portfolio dataset catalog records for it, so portfolios a provider keeps
 in its own namespace read the same as Markets-owned ones. Asset names and tickers come
-from each asset's latest snapshot through ``AssetSnapshots.latest``. Values requests above
-the frame's row limit still read the local Markets runtime
-(``api.app.services.markets_runtime_reads``).
+from each asset's latest snapshot through ``AssetSnapshots.latest``.
 """
 
 from __future__ import annotations
@@ -30,7 +28,6 @@ from valmer_connectors.queries import (
     vector_quotes,
 )
 
-from api.app.services import markets_runtime_reads
 from api.app.services.portfolio_sources.mexico_fund_competition import (
     groups,
 )
@@ -46,7 +43,7 @@ from src.marketsanalytics.platform.markets_api import batched, markets_client
 
 MAX_STORAGE_ROWS = 100_000
 MARKETS_VALUES_FRAME_LIMIT = 5_000
-"""Most rows ``GET /portfolio/values/`` returns; it has no paging."""
+"""Most rows one ``GET /portfolio/values/`` page returns; ``MarketsClient`` pages above it."""
 PORTFOLIO_FRAME_BATCH_SIZE = 100
 """Portfolio uids per values or weights frame request; they travel in the query string."""
 LATEST_WEIGHTS_CACHE_TTL_SECONDS = 2 * 60.0
@@ -853,40 +850,35 @@ def _portfolio_values_rows(
 ) -> list[dict[str, Any]]:
     """Value rows of the selected portfolios, at most ``limit`` of them.
 
-    Up to ``MARKETS_VALUES_FRAME_LIMIT`` rows come from ``GET /portfolio/values/``; each
-    batch returns its first ``limit`` rows in time order, and the merged rows are cut to
-    ``limit`` again here. A larger request still reads the local runtime.
+    ``GET /portfolio/values/`` orders each batch's rows by (``time_index``,
+    ``portfolio_identifier``) and returns its first ``limit``; ``MarketsClient`` pages a
+    ``limit`` above ``MARKETS_VALUES_FRAME_LIMIT`` with ``offset`` and returns one frame. The
+    merged batches are ordered the same way and cut to ``limit`` again here, so a request that
+    reaches its limit keeps the earliest rows across all portfolios (the latest with
+    ``order="desc"``), as one frame for all of them would.
     """
 
     limit = min(int(limit), MAX_STORAGE_ROWS)
-    if limit > MARKETS_VALUES_FRAME_LIMIT:
-        rows = markets_runtime_reads.portfolio_values_beyond_frame_limit(
-            _non_empty_strings([row["portfolio_identifier"] for row in portfolio_rows]),
-            start=start_date,
-            end=end_date,
+    client = markets_client()
+    portfolio_uids = _non_empty_strings([row["portfolio_uid"] for row in portfolio_rows])
+    rows: list[dict[str, Any]] = []
+    for batch in batched(portfolio_uids, PORTFOLIO_FRAME_BATCH_SIZE):
+        frame = client.portfolio_values(
+            batch,
+            start_date=start_date,
+            end_date=end_date,
+            order="asc" if order == "asc" else "desc",
             limit=limit,
         )
-    else:
-        client = markets_client()
-        portfolio_uids = _non_empty_strings([row["portfolio_uid"] for row in portfolio_rows])
-        rows = []
-        for batch in batched(portfolio_uids, PORTFOLIO_FRAME_BATCH_SIZE):
-            frame = client.portfolio_values(
-                batch,
-                start_date=start_date,
-                end_date=end_date,
-                order="asc" if order == "asc" else "desc",
-                limit=limit,
-            )
-            rows.extend(_frame_rows(frame))
-        rows.sort(
-            key=lambda row: (
-                _sort_timestamp(row.get("time_index")),
-                str(row.get("portfolio_identifier") or ""),
-            ),
-            reverse=order != "asc",
-        )
-        rows = rows[:limit]
+        rows.extend(_frame_rows(frame))
+    rows.sort(
+        key=lambda row: (
+            _sort_timestamp(row.get("time_index")),
+            str(row.get("portfolio_identifier") or ""),
+        ),
+        reverse=order != "asc",
+    )
+    rows = rows[:limit]
     sorted_rows = sorted(
         [dict(row) for row in rows],
         key=lambda row: str(row.get("portfolio_identifier") or ""),

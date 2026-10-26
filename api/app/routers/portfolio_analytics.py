@@ -1,11 +1,9 @@
 """Portfolio Analytics application endpoints.
 
 Portfolio groups, selection, values and latest weights, market-data sets, curve search and
-portfolio curve links read Markets through the Markets API (ms-markets ADR 0047); they need
-no local Markets runtime, except for what the Markets API cannot serve yet:
+portfolio curve links read Markets through the Markets API (ms-markets ADR 0047) and need no
+local Markets runtime. What the Markets API cannot serve yet still needs it:
 
-- values requests above the values frame's 5,000 rows wait for the core runtime
-  (``api.app.services.markets_runtime_reads``);
 - the maturity, exposure and diagnostics sections (Valmer quotes and pricing details) and
   every curve-scenario route (a valuation context of curves, observations and fixings) wait
   for the pricing runtime and run their row calls on it (``runtime_row_calls``), as before.
@@ -63,7 +61,7 @@ from src.marketsanalytics.platform.markets_api import runtime_row_calls
 router = APIRouter(prefix="/workspace/portfolio-analytics", tags=["portfolio-analytics"])
 LOGGER = logging.getLogger(__name__)
 RUNTIME_RETRY_AFTER_SECONDS = 30
-RuntimeStage = Literal["core", "pricing"]
+RuntimeStage = Literal["pricing"]
 
 
 def _log_prepare_route_timing(
@@ -257,7 +255,7 @@ def portfolio_values(request: PortfolioSelectionRequest) -> TabularFrameResponse
             value_end=request.value_end,
             value_row_limit=request.value_row_limit,
         ),
-        runtime=_values_runtime(request.value_row_limit),
+        runtime=None,
     )
 
 
@@ -348,7 +346,7 @@ def rolling_leaders(request: RollingLeadersRequest) -> TabularFrameResponse:
             windows=request.windows,
             top_n=request.top_n,
         ),
-        runtime=_values_runtime(request.value_row_limit),
+        runtime=None,
     )
 
 
@@ -370,7 +368,7 @@ def correlation(request: CorrelationRequest) -> TabularFrameResponse:
             min_periods=request.min_periods,
             shape=request.shape,
         ),
-        runtime=_values_runtime(request.value_row_limit),
+        runtime=None,
     )
 
 
@@ -480,16 +478,9 @@ def selection_snapshot(request: PortfolioSnapshotRequest) -> PortfolioSnapshotRe
         include_portfolio_values = complete or bool(
             requested & {"performance", "relative", "diagnostics"}
         )
-        runtime: RuntimeStage | None = (
-            "pricing"
-            if needs_pricing
-            else "core"
-            if include_portfolio_values and _values_runtime(request.value_row_limit)
-            else None
-        )
-        if runtime is not None:
-            _require_markets_runtime_for_route(pricing=runtime == "pricing")
-        with runtime_row_calls() if runtime == "pricing" else nullcontext():
+        if needs_pricing:
+            _require_markets_runtime_for_route(pricing=True)
+        with runtime_row_calls() if needs_pricing else nullcontext():
             selection = snapshot.build_selection_snapshot(
                 group_uids=request.group_uids,
                 portfolio_uids=request.portfolio_uids,
@@ -888,15 +879,13 @@ def _call_frame(
 ) -> TabularFrameResponse:
     """Build one frame, after the local Markets runtime stage it still needs, if any.
 
-    ``None``: Markets API only. ``"core"``: also reads a large values request on the core
-    runtime. ``"pricing"``: a route that keeps its pre-ADR 0047
-    path, with its row calls on the attached runtime.
+    ``None``: Markets API only. ``"pricing"``: a route that keeps its pre-ADR 0047 path,
+    with its row calls on the attached runtime.
     """
 
     try:
-        if runtime is not None:
-            _require_markets_runtime_for_route(pricing=runtime == "pricing")
         if runtime == "pricing":
+            _require_markets_runtime_for_route(pricing=True)
             with runtime_row_calls():
                 return fn()
         return fn()
@@ -905,12 +894,6 @@ def _call_frame(
     except Exception as exc:
         LOGGER.exception("Portfolio analytics frame request failed: %s", operation_id)
         return _error_frame(operation_id, exc)
-
-
-def _values_runtime(value_row_limit: int) -> RuntimeStage | None:
-    """The runtime a values request needs: none within the Markets values frame's limit."""
-
-    return "core" if int(value_row_limit) > snapshot.MARKETS_VALUES_FRAME_LIMIT else None
 
 
 def _search_portfolio_groups(

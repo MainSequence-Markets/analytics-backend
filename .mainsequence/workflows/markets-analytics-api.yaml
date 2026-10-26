@@ -5,12 +5,15 @@ resources:
     kind: fastapi
     access:
       branches:
-        # Every table is read through the Environment's MetaTables API.
+        # The routes that still read tables do so through the Environment's MetaTables API.
         - repository: MetaTables
           level: view
-        # The deployments that own and migrate the tables this API reads.
+        # Markets registries and portfolio time series are read and written through the
+        # Markets API (ms-markets ADR 0047), which the workload User finds with view on this
+        # branch; the routes still on the runtime also read tables its deployment migrates.
         - repository: MainSequenceMarkets
           level: view
+        # The deployment that owns and migrates the Valmer tables the API reads.
         - repository: valmer-connectors
           level: view
     spec:
@@ -25,4 +28,5 @@ resources:
 # graph because the repository owns no tables: the MainSequenceMarkets and
 # valmer-connectors deployments migrate the tables this API reads. Table access
 # is granted in MetaTables, not here: the API's workload User needs Reader on
-# the namespaces it reads.
+# the namespaces its runtime routes read. Markets registry writes are allowed by
+# the Markets MARKETS_REGISTRY_WRITERS constant (docs/api/analytics_api.md).

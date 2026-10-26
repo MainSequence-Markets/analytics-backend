@@ -91,7 +91,9 @@ def test_the_declaration_carries_no_uid_or_legacy_identity_field() -> None:
 def test_the_api_declares_view_on_the_branches_whose_tables_it_reads() -> None:
     [resource] = _workflow()["resources"]
 
-    # Table access itself is granted in MetaTables: the workload User needs Reader on the
+    # View on MainSequenceMarkets also lets the workload User find the Markets API, which
+    # serves its Markets registries and portfolio frames (ms-markets ADR 0047). Table access
+    # itself is granted in MetaTables: the routes still on the runtime need Reader on the
     # namespaces. No other access is declared.
     assert resource["access"] == {"branches": DECLARED_BRANCH_ACCESS}
 

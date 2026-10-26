@@ -50,12 +50,14 @@ curl -H "Authorization: Bearer $(.venv/bin/mainsequence auth token)" http://127.
 
 See [Authentication](docs/api/analytics_api.md#authentication).
 
-Locally as when deployed, the API reads through the MetaTables API deployed in the Main Sequence
-Environment that the SDK session selects; it never calls `configure_local_client()`. MetaTables
-releases its API and clients together, so that API must run 0.1.35 or later, the client's
-release. Every read runs as the process's own identity, not the caller's: locally the signed-in
-developer, deployed the release's workload User. That identity needs Reader on the MetaTables
-namespaces the API reads (see [Deploy](#deploy)).
+Locally as when deployed, the API reaches Markets registries and portfolio time series through
+the Markets API of the Main Sequence Environment that the SDK session selects (ms-markets ADR
+0047), and the tables its remaining runtime routes read through that Environment's MetaTables
+API; it never calls `configure_local_client()`. `MARKETS_API_URL` (and `MARKETS_API_TOKEN`)
+point it at another Markets API. MetaTables releases its API and clients together, so that API
+must run 0.1.35 or later, the client's release. Every call runs as the process's own identity,
+not the caller's: locally the signed-in developer, deployed the release's workload User. See
+[Markets API Boundary](docs/api/analytics_api.md#markets-api-boundary) and [Deploy](#deploy).
 
 ## Verify
 
@@ -70,8 +72,9 @@ A plain `git push` publishes the repository. `.mainsequence/workflows/markets-an
 is its only workflow file. It declares the only deployed resource, the FastAPI release (workflow
 API 2.3.0, `kind: fastapi`, `source_path: api/app/main.py`), which redeploys on every push to the
 branch, and grants that release's workload User view on the MetaTables, MainSequenceMarkets and
-valmer-connectors branches of its Environment. A push that adds such a grant must come from a
-person who manages the release and holds view on those branches.
+valmer-connectors branches of its Environment; view on MainSequenceMarkets is what lets it find
+the Markets API. A push that adds such a grant must come from a person who manages the release
+and holds view on those branches.
 
 Push only after:
 
@@ -79,9 +82,11 @@ Push only after:
 - its Markets deployment runs ms-markets 2.2.10 and its Valmer deployment runs the release the
   vendored wheel was built from, each with its migration applied;
 - the release's workload User has Reader on the `mainsequence.markets` and `valmer_connectors`
-  MetaTables namespaces. Index Studio's save, activate and retire routes also write the ms-markets
-  `Index`, `IndexFormulaDefinition` and `IndexFormulaInput` tables and need Writer on those
-  tables.
+  MetaTables namespaces, which the routes still on the runtime read (fixed income, curve
+  scenarios, Single Security, maturity data, holders, asset names);
+- the Environment's Markets `MARKETS_REGISTRY_WRITERS` constant lists that User's uid under
+  `index` and `formula-index`, the Markets resources Index Studio's save, activate and retire
+  routes write through the Markets API. The User needs no Writer on any Markets table.
 
 The workflow has no migration Job because the repository owns no migration provider: every table
 the API reads or writes belongs to ms-markets or Valmer, and the ms-markets and Valmer deployments

@@ -15,9 +15,17 @@ Security and Index Studio. Weekly fund extraction and update-state APIs belong t
   ingress. A handler that needs the caller uses `User.get_logged_user()`; never read identity
   headers or treat the process's SDK session as the caller. See
   [Authentication](docs/api/analytics_api.md#authentication).
-- Governed reads compile through ms-markets with `data_source_uid` left as `None`, so the
-  DataSource and SQL dialect come from the MetaTables API runtime. Do not configure an explicit
-  DataSource.
+- Markets is reached through the Markets API (ms-markets ADR 0047): `create_app()` selects the
+  remote row backend (`src/marketsanalytics/platform/markets_api.py`), so `msm.api` row calls run
+  on the Markets API, and portfolio frames and Index formula lifecycle and preview use
+  `markets_client()`. Use set-based row calls (`filter` with `__in` batches, `filter_all`), never
+  one call per row, and never import a Markets table class to build a statement: only the
+  modules `tests/test_markets_api_boundary.py` lists still read Markets tables, each waiting for a
+  Markets or Valmer capability ([Markets API Boundary](docs/api/analytics_api.md#markets-api-boundary)).
+  Routes still on the runtime run their row calls inside `runtime_row_calls()`.
+- Governed reads that remain on the runtime compile through ms-markets with `data_source_uid`
+  left as `None`, so the DataSource and SQL dialect come from the MetaTables API runtime. Do not
+  configure an explicit DataSource.
 - `valmer-connectors` resolves from the wheel vendored in `vendor/`. Read
   [vendor/README.md](vendor/README.md) before changing it, `uv.lock` or `requirements.txt`.
 - `.mainsequence/workflows/markets-analytics-api.yaml` is the only workflow file; keep every API,
@@ -28,14 +36,15 @@ Security and Index Studio. Weekly fund extraction and update-state APIs belong t
   repository owns no migration provider, so the workflow has no migration Job: the ms-markets and
   Valmer deployments migrate the tables the API reads. Never apply their providers from here or
   migrate a hosted runtime by hand.
-- The API reads through the Environment's hosted MetaTables API, locally too, as the process's
-  own identity: deployed, the release's workload User. That User needs Reader on the
-  `mainsequence.markets` and `valmer_connectors` namespaces, and Index Studio's writes need
-  Writer on the ms-markets Index formula tables; grants are made in MetaTables, never in the
-  workflow file. That API must run 0.1.35 or later, the client's release. See
-  [Deployment](docs/api/analytics_api.md#deployment).
-- The test suite runs offline: it stubs MetaTables execution and caller authentication and never
-  calls the platform.
+- The API calls the Markets API and the Environment's hosted MetaTables API, locally too, as
+  the process's own identity: deployed, the release's workload User. It finds the Markets API
+  with view on the `MainSequenceMarkets` branch; Index Studio's writes need that User in the
+  Markets `MARKETS_REGISTRY_WRITERS` constant under `index` and `formula-index`. The routes still
+  on the runtime need Reader on the `mainsequence.markets` and `valmer_connectors` namespaces;
+  grants are made in MetaTables, never in the workflow file. That API must run 0.1.35 or later,
+  the client's release. See [Deployment](docs/api/analytics_api.md#deployment).
+- The test suite runs offline: it stubs MetaTables execution, the Markets API and caller
+  authentication and never calls the platform.
 - Verify with `.venv/bin/ruff check --select F,I api src/marketsanalytics tests` and
   `.venv/bin/pytest -q`.
 

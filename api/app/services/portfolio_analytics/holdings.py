@@ -13,7 +13,7 @@ from msm.models import (
     PortfolioGroupTable,
     PortfolioTable,
 )
-from msm_portfolios.data_nodes.portfolios.storage import PortfolioWeightsStorage
+from msm_portfolios.time_index.portfolios.storage import PortfolioWeightsStorage
 from sqlalchemy import and_, func, select
 
 from api.app.contracts.portfolio_analytics.holdings import (

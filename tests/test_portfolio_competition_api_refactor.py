@@ -240,12 +240,12 @@ def _patch_pricing_valuation_context(
         return [
             types.SimpleNamespace(
                 concept_key=PRICING_CONCEPT_DISCOUNT_CURVES,
-                data_node_uid=curve_storage_uid,
+                storage_table_uid=curve_storage_uid,
                 storage_table_identifier="ms_markets__discountcurvests",
             ),
             types.SimpleNamespace(
                 concept_key=PRICING_CONCEPT_INTEREST_RATE_INDEX_FIXINGS,
-                data_node_uid=uuid.uuid4(),
+                storage_table_uid=uuid.uuid4(),
                 storage_table_identifier="ms_markets__indexfixingsts",
             ),
         ]
@@ -590,6 +590,10 @@ def test_latest_weights_frame_exposes_identifier_not_synthetic_name():
 def test_latest_weights_query_delegates_to_canonical_service(monkeypatch):
     captured = []
     snapshot_time = dt.datetime(2026, 1, 3, tzinfo=dt.UTC)
+    catalog = [
+        {"portfolio_uid": str(uuid.uuid4()), "portfolio_identifier": identifier}
+        for identifier in ("p1", "p2")
+    ]
 
     def fake_execute(statement, *, context_row="portfolio"):
         captured.append(
@@ -598,6 +602,10 @@ def test_latest_weights_query_delegates_to_canonical_service(monkeypatch):
                 "context_row": context_row,
             }
         )
+        # ms-markets 3.0 first resolves each portfolio's catalogued instance tables; these
+        # portfolios have no catalog row, so their weights come from the core table.
+        if len(captured) == 1:
+            return catalog
         return [
             {
                 "portfolio_identifier": "p1",
@@ -619,9 +627,8 @@ def test_latest_weights_query_delegates_to_canonical_service(monkeypatch):
             "weight": 0.5,
         }
     ]
-    assert captured
-    assert captured[0]["context_row"] == "portfolio"
-    statement = captured[0]["statement"]
+    assert [call["context_row"] for call in captured] == ["portfolio", "portfolio"]
+    statement = captured[1]["statement"]
     assert "max(" in statement.lower()
     assert "GROUP BY" in statement
 
@@ -2096,7 +2103,7 @@ def test_curve_scenario_api_prices_m_bonos_310529_without_market_data_runtime_er
         staticmethod(
             lambda **_kwargs: types.SimpleNamespace(
                 uid=source_binding_uid,
-                data_node_uid=curve_storage_uid,
+                storage_table_uid=curve_storage_uid,
                 storage_table_identifier="ms_markets__discountcurvests",
             )
         ),
@@ -2439,7 +2446,7 @@ def test_curve_controller_service_e2e_m_bonos_310529_builds_bumped_curve_and_fra
         staticmethod(
             lambda **_kwargs: types.SimpleNamespace(
                 uid=source_binding_uid,
-                data_node_uid=curve_storage_uid,
+                storage_table_uid=curve_storage_uid,
                 storage_table_identifier="ms_markets__discountcurvests",
             )
         ),
@@ -2818,7 +2825,6 @@ def test_curve_carry_impacts_keeps_base_and_scenario_columns():
 
 
 def test_portfolio_competition_runtime_profile_is_limited_to_analytics():
-    from msm.data_nodes.assets.storage import AssetSnapshotsStorage
     from msm.models import (
         IndexDatasetAvailabilityTable,
         IndexFormulaDefinitionTable,
@@ -2827,7 +2833,8 @@ def test_portfolio_competition_runtime_profile_is_limited_to_analytics():
         PortfolioGroupTable,
         PortfolioTable,
     )
-    from msm_portfolios.data_nodes.portfolios.storage import (
+    from msm.time_index.assets.storage import AssetSnapshotsStorage
+    from msm_portfolios.time_index.portfolios.storage import (
         PortfoliosStorage,
         PortfolioWeightsStorage,
     )
@@ -3533,7 +3540,7 @@ def test_supplemental_curve_resolves_as_display_only_analysis_curve(monkeypatch)
     )
     market_data_set_uid = uuid.uuid4()
     source_binding = types.SimpleNamespace(
-        data_node_uid=uuid.uuid4(),
+        storage_table_uid=uuid.uuid4(),
         storage_table_identifier="discount_curves",
     )
     monkeypatch.setattr(
@@ -3572,8 +3579,8 @@ def test_supplemental_curve_resolves_as_display_only_analysis_curve(monkeypatch)
 
 def test_discount_curve_reader_reuses_runtime_attached_storage(monkeypatch):
     from metatables import TimeIndexTableRef
-    from msm_pricing.data_nodes.curves.storage import DiscountCurvesStorage
     from msm_pricing.settings import PRICING_CONCEPT_DISCOUNT_CURVES
+    from msm_pricing.time_index.curves.storage import DiscountCurvesStorage
 
     storage_uid = uuid.uuid4()
     attached_meta_table = object()
@@ -3605,11 +3612,41 @@ def test_discount_curve_reader_reuses_runtime_attached_storage(monkeypatch):
     )
 
     interface = curve_data.discount_curve_data_interface(
-        types.SimpleNamespace(data_node_uid=storage_uid)
+        types.SimpleNamespace(storage_table_uid=storage_uid)
     )
 
     assert build_calls == [attached_meta_table]
-    assert interface._data_node_for_concept(PRICING_CONCEPT_DISCOUNT_CURVES) is attached_table_ref
+    assert interface._table_ref_for_concept(PRICING_CONCEPT_DISCOUNT_CURVES) is attached_table_ref
+
+
+def test_discount_curve_reader_reads_other_storage_by_binding_uid(monkeypatch):
+    """A binding to another curve table reads that table by uid through ms-markets 3.0's hook."""
+
+    from metatables import TimeIndexTableRef
+    from msm_pricing.data_interface import MSDataInterface
+    from msm_pricing.settings import PRICING_CONCEPT_DISCOUNT_CURVES
+    from msm_pricing.time_index.curves.storage import DiscountCurvesStorage
+
+    storage_uid = uuid.uuid4()
+    table_ref = object()
+    monkeypatch.setattr(DiscountCurvesStorage, "get_meta_table", classmethod(lambda cls: None))
+    monkeypatch.setattr(
+        DiscountCurvesStorage, "get_meta_table_uid", classmethod(lambda cls: None)
+    )
+    requested: list[str] = []
+    monkeypatch.setattr(
+        TimeIndexTableRef,
+        "from_uid",
+        classmethod(lambda cls, uid: requested.append(uid) or table_ref),
+    )
+
+    interface = curve_data.discount_curve_data_interface(
+        types.SimpleNamespace(storage_table_uid=storage_uid)
+    )
+
+    assert type(interface) is MSDataInterface
+    assert interface._table_ref_for_concept(PRICING_CONCEPT_DISCOUNT_CURVES) is table_ref
+    assert requested == [str(storage_uid)]
 
 
 def test_curve_scenario_context_reads_observations_from_attached_storage(monkeypatch):
@@ -3618,7 +3655,7 @@ def test_curve_scenario_context_reads_observations_from_attached_storage(monkeyp
     first_uid = uuid.uuid4()
     second_uid = uuid.uuid4()
     valuation_date = dt.datetime(2026, 6, 30, tzinfo=dt.UTC)
-    binding = types.SimpleNamespace(data_node_uid=uuid.uuid4())
+    binding = types.SimpleNamespace(storage_table_uid=uuid.uuid4())
     calls: list[tuple[tuple[str, ...], dt.datetime]] = []
 
     class Interface:
@@ -3688,8 +3725,8 @@ def test_latest_discount_curve_observations_read_exact_dates_concurrently():
             ).set_index(["time_index", "curve_identifier"])
 
     class Interface:
-        def _data_node_for_concept(self, concept_key):
-            calls.append(("data_node", concept_key))
+        def _table_ref_for_concept(self, concept_key):
+            calls.append(("table_ref", concept_key))
             return TableRef()
 
         @staticmethod

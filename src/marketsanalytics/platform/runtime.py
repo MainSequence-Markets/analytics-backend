@@ -45,7 +45,6 @@ def markets_analytics_models() -> list[Any]:
     ``msm`` expands the foreign-key dependencies of ``PortfolioTable``. Pricing
     tables are attached by Valmer's pricing runtime and are not duplicated here.
     """
-    from msm.data_nodes.assets.storage import AssetSnapshotsStorage
     from msm.models import (
         IndexDatasetAvailabilityTable,
         IndexFormulaDefinitionTable,
@@ -54,7 +53,8 @@ def markets_analytics_models() -> list[Any]:
         PortfolioGroupTable,
         PortfolioTable,
     )
-    from msm_portfolios.data_nodes.portfolios.storage import (
+    from msm.time_index.assets.storage import AssetSnapshotsStorage
+    from msm_portfolios.time_index.portfolios.storage import (
         PortfoliosStorage,
         PortfolioWeightsStorage,
     )

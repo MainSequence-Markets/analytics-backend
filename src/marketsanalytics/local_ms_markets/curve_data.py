@@ -13,19 +13,14 @@ import pandas as pd
 def binding_storage_table_uid(binding: Any) -> str:
     """Return the storage-table uid a pricing market-data binding points at, or ``""``.
 
-    ms-markets 3.0 renamed the binding field ``data_node_uid`` to ``storage_table_uid``;
-    3.x keeps the old name as a deprecated alias and 4.0 removes it. Reading the new name
-    first works on 2.x, 3.x and 4.x, where a ``getattr`` default on the old name would
-    silently return ``""`` under 4.0.
+    ms-markets 3.0 names the binding field ``storage_table_uid`` (ADR 0048). Its pre-3.0
+    alias is removed in 4.0, so only the 3.0 name is read.
     """
 
     if binding is None:
         return ""
-    for field_name in ("storage_table_uid", "data_node_uid"):
-        value = getattr(binding, field_name, None)
-        if value not in (None, ""):
-            return str(value)
-    return ""
+    value = getattr(binding, "storage_table_uid", None)
+    return "" if value in (None, "") else str(value)
 
 
 def discount_curve_data_interface(source_binding: Any) -> Any:
@@ -33,26 +28,27 @@ def discount_curve_data_interface(source_binding: Any) -> Any:
 
     from metatables import TimeIndexTableRef
     from msm_pricing.data_interface import MSDataInterface
-    from msm_pricing.data_nodes.curves.storage import DiscountCurvesStorage
     from msm_pricing.settings import PRICING_CONCEPT_DISCOUNT_CURVES
+    from msm_pricing.time_index.curves.storage import DiscountCurvesStorage
 
+    storage_table_uid = binding_storage_table_uid(source_binding)
     configuration = {
-        "data_node_uids": {
-            PRICING_CONCEPT_DISCOUNT_CURVES: source_binding.data_node_uid,
+        "storage_table_uids": {
+            PRICING_CONCEPT_DISCOUNT_CURVES: storage_table_uid,
         }
     }
     attached_meta_table = DiscountCurvesStorage.get_meta_table()
     attached_uid = DiscountCurvesStorage.get_meta_table_uid()
-    if attached_meta_table is None or str(attached_uid or "") != str(source_binding.data_node_uid):
+    if attached_meta_table is None or str(attached_uid or "") != storage_table_uid:
         return MSDataInterface(market_data_configuration=configuration)
 
     attached_table_ref = TimeIndexTableRef.from_meta_table(attached_meta_table)
 
     class AttachedDiscountCurveDataInterface(MSDataInterface):
-        def _data_node_for_concept(self, concept_key: str, *, market_data_set=None):
+        def _table_ref_for_concept(self, concept_key: str, *, market_data_set=None):
             if concept_key == PRICING_CONCEPT_DISCOUNT_CURVES:
                 return attached_table_ref
-            return super()._data_node_for_concept(concept_key, market_data_set=market_data_set)
+            return super()._table_ref_for_concept(concept_key, market_data_set=market_data_set)
 
     return AttachedDiscountCurveDataInterface(market_data_configuration=configuration)
 
@@ -68,8 +64,8 @@ def latest_discount_curve_observations(
     requested = list(dict.fromkeys(str(value) for value in curve_identifiers if str(value)))
     if not requested:
         return {}
-    data_node = interface._data_node_for_concept(PRICING_CONCEPT_DISCOUNT_CURVES)
-    update_statistics = data_node.get_update_statistics()
+    table_ref = interface._table_ref_for_concept(PRICING_CONCEPT_DISCOUNT_CURVES)
+    update_statistics = table_ref.get_update_statistics()
     latest_dates = {
         identifier: update_statistics.get_last_update_for_identity(identifier)
         for identifier in requested
@@ -83,7 +79,7 @@ def latest_discount_curve_observations(
         return {}
 
     def read_latest(identifier: str, target_date: dt.datetime) -> pd.DataFrame:
-        return data_node.get_df_between_dates(
+        return table_ref.get_df_between_dates(
             start_date=target_date,
             end_date=target_date + dt.timedelta(days=1),
             great_or_equal=True,

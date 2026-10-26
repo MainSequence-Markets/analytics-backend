@@ -1,5 +1,5 @@
 def test_valmer_discount_curve_cadence_uses_public_storage_class():
-    from msm_pricing.data_nodes.curves.storage import DiscountCurvesStorage
+    from msm_pricing.time_index.curves.storage import DiscountCurvesStorage
     from valmer_connectors.instruments.curve_bootstrap import (
         configure_valmer_discount_curves_cadence,
     )

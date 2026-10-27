@@ -1,4 +1,4 @@
-api_version: "2.3.0"
+api_version: "3.0.0"
 name: markets-analytics-api
 resources:
   - key: markets-analytics-api
@@ -7,15 +7,15 @@ resources:
       branches:
         # The routes that still read tables do so through the Environment's MetaTables API.
         - repository: MetaTables
-          level: view
+          policy: reader
         # Markets registries and portfolio time series are read and written through the
-        # Markets API (ms-markets ADR 0047), which the workload User finds with view on this
+        # Markets API (ms-markets ADR 0047), which the workload User finds with `reader` on this
         # branch; the routes still on the runtime also read tables its deployment migrates.
         - repository: MainSequenceMarkets
-          level: view
+          policy: reader
         # The deployment that owns and migrates the Valmer tables the API reads.
         - repository: valmer-connectors
-          level: view
+          policy: reader
     spec:
       source_path: api/app/main.py
       automatic_deployment: true

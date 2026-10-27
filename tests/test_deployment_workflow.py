@@ -2,7 +2,7 @@
 
 The file path and the resource key are the release's identity: renaming either
 deletes the release on the next push and creates one with a new UID and URL, so
-these tests pin both. The declaration uses workflow API 2.3.0 (`kind: fastapi`
+these tests pin both. The declaration uses workflow API 3.0.0 (`kind: fastapi`
 with a `source_path`), which keeps the release that the legacy 2.1.0
 `resource_release` declaration owned under the same file and key, as long as
 `source_path` names the same module that release serves.
@@ -27,12 +27,13 @@ WORKFLOW_PATH = WORKFLOW_DIRECTORY / "markets-analytics-api.yaml"
 # The module that builds the served `app`; the existing release serves this path.
 API_SOURCE_PATH = "api/app/main.py"
 # Exact platform repository names, case included. Each has one branch per Environment.
+# Workflow API 3.0.0 names a policy; `reader` is the smallest branch policy.
 DECLARED_BRANCH_ACCESS = [
-    {"repository": "MetaTables", "level": "view"},
-    {"repository": "MainSequenceMarkets", "level": "view"},
-    {"repository": "valmer-connectors", "level": "view"},
+    {"repository": "MetaTables", "policy": "reader"},
+    {"repository": "MainSequenceMarkets", "policy": "reader"},
+    {"repository": "valmer-connectors", "policy": "reader"},
 ]
-# Current workflow YAML is UID-free; 2.3.0 rejects these legacy identity fields.
+# Current workflow YAML is UID-free and carries none of these legacy identity fields.
 LEGACY_IDENTITY_FIELDS = (
     "release_kind",
     "resource_uid",
@@ -64,7 +65,8 @@ def test_the_api_workflow_is_the_repository_s_only_workflow_file() -> None:
 def test_the_workflow_deploys_only_the_fastapi_release() -> None:
     workflow = _workflow()
 
-    assert workflow["api_version"] == "2.3.0"
+    # The only workflow API version the backend accepts.
+    assert workflow["api_version"] == "3.0.0"
     assert workflow["name"] == "markets-analytics-api"
     [resource] = workflow["resources"]
     assert resource["key"] == "markets-analytics-api"
@@ -88,10 +90,10 @@ def test_the_declaration_carries_no_uid_or_legacy_identity_field() -> None:
     assert UID_PATTERN.findall(WORKFLOW_PATH.read_text(encoding="utf-8")) == []
 
 
-def test_the_api_declares_view_on_the_branches_whose_tables_it_reads() -> None:
+def test_the_api_declares_reader_on_the_branches_whose_tables_it_reads() -> None:
     [resource] = _workflow()["resources"]
 
-    # View on MainSequenceMarkets also lets the workload User find the Markets API, which
+    # `reader` on MainSequenceMarkets also lets the workload User find the Markets API, which
     # serves its Markets registries and portfolio frames (ms-markets ADR 0047). Table access
     # itself is granted in MetaTables: the routes still on the runtime need Reader on the
     # namespaces. No other access is declared.

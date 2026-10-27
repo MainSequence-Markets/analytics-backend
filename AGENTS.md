@@ -29,7 +29,7 @@ Security and Index Studio. Weekly fund extraction and update-state APIs belong t
 - `valmer-connectors` resolves from its Git tag (`v0.2.0`, `[tool.uv.sources]`). Move the tag
   only to a Valmer release whose deployment runs in the Environment, then relock.
 - `.mainsequence/workflows/markets-analytics-api.yaml` is the only workflow file; keep every API,
-  agent and scheduled Job in it. It uses workflow API 2.3.0 (`kind: fastapi`,
+  agent and scheduled Job in it. It uses workflow API 3.0.0 (`kind: fastapi`,
   `source_path: api/app/main.py`). A plain `git push` publishes. Do not rename the file or the
   `markets-analytics-api` key, or change its `source_path`: the next push would delete the
   release and create one with a new UID, URL and workload User (or refuse the changed path). The
@@ -37,7 +37,7 @@ Security and Index Studio. Weekly fund extraction and update-state APIs belong t
   Valmer deployments migrate the tables the API reads. Never apply their providers from here or
   migrate a hosted runtime by hand.
 - The API calls the Markets API and the Environment's hosted MetaTables API, locally too, as
-  the process's own identity: deployed, the release's workload User. View on the
+  the process's own identity: deployed, the release's workload User. The `reader` policy on the
   `MainSequenceMarkets` branch is what lets it find the Markets API and write through it (Index
   Studio). The routes still on the runtime need Reader on the `mainsequence.markets` and
   `valmer_connectors` namespaces; grants are made in MetaTables, never in the workflow file. That

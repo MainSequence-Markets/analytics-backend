@@ -180,7 +180,7 @@ PYTHONPATH=<PodDeploymentOrchestrator checkout>/src .venv/bin/pytest -q tests/te
 ## Deployment
 
 `.mainsequence/workflows/markets-analytics-api.yaml` is the repository's only workflow file. It
-uses workflow API 2.3.0 and declares the API as `kind: fastapi` with
+uses workflow API 3.0.0 and declares the API as `kind: fastapi` with
 `source_path: api/app/main.py`, `automatic_deployment: true` and the Command Center site origins
 in `cors_allowed_origins`. The file carries no UIDs: the backend resolves the source path at the
 pushed commit. A plain `git push` publishes: every push to the branch redeploys the release. Keep
@@ -204,15 +204,15 @@ The API reads and writes as its own workload User. It does not act for its reque
 declaration sets no `acts_for_requester`), so the Markets API sees the workload User, not the
 person in the browser.
 
-- `access.branches` grants the workload User view on three branches of its Environment:
-  `MainSequenceMarkets`, which lets it find and call the Markets API (ms-markets ADR 0047; the
-  Markets client guide states this as `policy: reader` in workflow API 3.0.0 terms) and whose
-  deployment migrates the Markets tables the runtime routes read; `MetaTables`, to discover the
-  MetaTables API those routes read through; and `valmer-connectors`, whose deployment owns the
-  Valmer tables. A push that adds or raises a grant on another repository's branch must resolve
-  to a person who manages the release and holds view on that branch: a member whose GitHub
-  account an Organization admin linked. Otherwise the release fails with
-  `declared_access_not_granted` and keeps its previous version and grants.
+- `access.branches` gives the workload User `policy: reader` on three branches of its
+  Environment: `MainSequenceMarkets`, which lets it find and call the Markets API (ms-markets ADR
+  0047; the Markets client guide declares the same entry) and whose deployment migrates the
+  Markets tables the runtime routes read; `MetaTables`, to discover the MetaTables API those
+  routes read through; and `valmer-connectors`, whose deployment owns the Valmer tables. A push
+  that adds or raises a grant on another repository's branch must resolve to a person who manages
+  the release and holds `reader` on that branch: a member whose GitHub account an Organization
+  admin linked. Otherwise the release fails with `declared_access_not_granted` and keeps its
+  previous version and grants.
 - Markets registry writes go through the Markets API, and the `MainSequenceMarkets` grant above
   is all they need. This API writes only from Index Studio: custom index identities through
   `Index.upsert`, formula save through `FormulaIndex.upsert`, and formula activate and retire.
@@ -229,7 +229,7 @@ person in the browser.
 
 When Markets serves the reads listed under [Runtime](#runtime) and Valmer serves its data
 through an API, the runtime, the MetaTables grants and the `MetaTables` and `valmer-connectors`
-branch access go away; only view on `MainSequenceMarkets` remains.
+branch access go away; only `reader` on `MainSequenceMarkets` remains.
 
 ### Prerequisites
 

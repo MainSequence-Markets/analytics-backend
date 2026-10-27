@@ -71,12 +71,12 @@ not the caller's: locally the signed-in developer, deployed the release's worklo
 
 A plain `git push` publishes the repository. `.mainsequence/workflows/markets-analytics-api.yaml`
 is its only workflow file. It declares the only deployed resource, the FastAPI release (workflow
-API 2.3.0, `kind: fastapi`, `source_path: api/app/main.py`), which redeploys on every push to the
-branch, and grants that release's workload User view on the MetaTables, MainSequenceMarkets and
-valmer-connectors branches of its Environment; view on MainSequenceMarkets is what lets it find
-the Markets API and write through it (Index Studio's save, activate and retire routes). A push
-that adds such a grant must come from a person who manages the release and holds view on those
-branches.
+API 3.0.0, `kind: fastapi`, `source_path: api/app/main.py`), which redeploys on every push to the
+branch, and gives that release's workload User the `reader` policy on the MetaTables,
+MainSequenceMarkets and valmer-connectors branches of its Environment; `reader` on
+MainSequenceMarkets is what lets it find the Markets API and write through it (Index Studio's
+save, activate and retire routes). A push that adds such a grant must come from a person who
+manages the release and holds `reader` on those branches.
 
 Push only after:
 

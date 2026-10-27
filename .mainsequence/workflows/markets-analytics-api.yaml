@@ -28,5 +28,4 @@ resources:
 # graph because the repository owns no tables: the MainSequenceMarkets and
 # valmer-connectors deployments migrate the tables this API reads. Table access
 # is granted in MetaTables, not here: the API's workload User needs Reader on
-# the namespaces its runtime routes read. Markets registry writes are allowed by
-# the Markets MARKETS_REGISTRY_WRITERS constant (docs/api/analytics_api.md).
+# the namespaces its runtime routes read.

@@ -37,12 +37,12 @@ Security and Index Studio. Weekly fund extraction and update-state APIs belong t
   Valmer deployments migrate the tables the API reads. Never apply their providers from here or
   migrate a hosted runtime by hand.
 - The API calls the Markets API and the Environment's hosted MetaTables API, locally too, as
-  the process's own identity: deployed, the release's workload User. It finds the Markets API
-  with view on the `MainSequenceMarkets` branch; Index Studio's writes need that User in the
-  Markets `MARKETS_REGISTRY_WRITERS` constant under `index` and `formula-index`. The routes still
-  on the runtime need Reader on the `mainsequence.markets` and `valmer_connectors` namespaces;
-  grants are made in MetaTables, never in the workflow file. That API must run 0.1.57 or later,
-  the client's release. See [Deployment](docs/api/analytics_api.md#deployment).
+  the process's own identity: deployed, the release's workload User. View on the
+  `MainSequenceMarkets` branch is what lets it find the Markets API and write through it (Index
+  Studio). The routes still on the runtime need Reader on the `mainsequence.markets` and
+  `valmer_connectors` namespaces; grants are made in MetaTables, never in the workflow file. That
+  API must run 0.1.57 or later, the client's release. See
+  [Deployment](docs/api/analytics_api.md#deployment).
 - The test suite runs offline: it stubs MetaTables execution, the Markets API and caller
   authentication and never calls the platform.
 - Verify with `.venv/bin/ruff check --select F,I api src/marketsanalytics tests` and

@@ -213,12 +213,10 @@ person in the browser.
   to a person who manages the release and holds view on that branch: a member whose GitHub
   account an Organization admin linked. Otherwise the release fails with
   `declared_access_not_granted` and keeps its previous version and grants.
-- Markets registry writes go through the Markets API, whose registry write policy refuses an
-  application's write unless the Environment's `MARKETS_REGISTRY_WRITERS` constant lists its
-  workload User uid under the resource. This API writes two resources, both from Index Studio:
-  `index` (custom index identities through `Index.upsert`, and formula activate and retire) and
-  `formula-index` (formula save through `FormulaIndex.upsert`). Every other route only reads.
-  Without the entries those routes fail and every other route still works.
+- Markets registry writes go through the Markets API, and the `MainSequenceMarkets` grant above
+  is all they need. This API writes only from Index Studio: custom index identities through
+  `Index.upsert`, formula save through `FormulaIndex.upsert`, and formula activate and retire.
+  Every other route only reads.
 - Table access is granted in MetaTables, not in the workflow file, and is now needed only by the
   routes still on the runtime (see [Markets API Boundary](#markets-api-boundary)): the workload
   User needs Reader (`data_viewer`) on `mainsequence.markets` (assets and snapshots, portfolios,
@@ -227,12 +225,11 @@ person in the browser.
   details and price vectors). It needs no Writer on any Markets table: Index Studio no longer
   writes the Index formula tables directly, and it needs no Reader on provider portfolio
   tables: the Markets API reads catalogued portfolios as the Markets workload.
-- A re-created release has a new workload User, which needs the same grants and constant entries
-  again.
+- A re-created release has a new workload User, which needs the same grants again.
 
 When Markets serves the reads listed under [Runtime](#runtime) and Valmer serves its data
 through an API, the runtime, the MetaTables grants and the `MetaTables` and `valmer-connectors`
-branch access go away; only view on `MainSequenceMarkets` and the constant entries remain.
+branch access go away; only view on `MainSequenceMarkets` remains.
 
 ### Prerequisites
 
@@ -251,8 +248,7 @@ Push only after:
   that predates `AssetSnapshots.latest` and the values `offset` answers the first with 404 and
   ignores the second, which would repeat the first page of a values request above 5,000 rows;
 - the Valmer deployment runs valmer-connectors 0.2.0 with its migration applied through
-  revision `0003`. A table that does not exist yet fails the routes that read it;
-- `MARKETS_REGISTRY_WRITERS` lists the workload User (see [Access](#access)).
+  revision `0003`. A table that does not exist yet fails the routes that read it.
 
 ### No migration Job
 

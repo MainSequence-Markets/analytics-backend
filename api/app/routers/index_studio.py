@@ -1,9 +1,8 @@
 """Workspace routes for Index identity and formula authoring.
 
 Every route reads and writes Markets through the Markets API (ms-markets ADR 0047), so none
-waits for the local Markets runtime. Index Studio's writes need this application's workload
-User in the Markets ``MARKETS_REGISTRY_WRITERS`` constant under ``index`` and
-``formula-index``.
+waits for the local Markets runtime. The workflow's grant on the ``MainSequenceMarkets`` branch
+is what lets this application's workload User reach the Markets API and write through it.
 """
 
 from __future__ import annotations

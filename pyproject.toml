@@ -14,7 +14,7 @@ dependencies = [
   # Exactly the ms-markets release the Environment's Markets deployment runs: the routes still
   # on the runtime read its tables with its table classes.
   "ms-markets[portfolios]==3.0.0",
-  "valmer-connectors>=0.1.48",
+  "valmer-connectors",
   "uvicorn>=0.29,<1",
 ]
 
@@ -82,4 +82,5 @@ dev = [
 ]
 
 [tool.uv.sources]
-valmer-connectors = { path = "vendor/valmer_connectors-0.1.48-py3-none-any.whl" }
+# Valmer is released only as Git tags; this project pins the tag of the release it tested.
+valmer-connectors = { git = "https://github.com/mainsequence-projects/valmer-connectors.git", tag = "v0.2.0" }

@@ -7,7 +7,7 @@ import datetime as dt
 import pandas as pd
 from metatables import TimeIndexTableRef
 from valmer_connectors.data_nodes.canonical_index_values import (
-    DailyIndexValuesStorage,
+    ValmerDailyIndexValuesStorage,
 )
 from valmer_connectors.meta_tables.valmer_asset_details import (
     ensure_valmer_asset_detail_runtime,
@@ -133,7 +133,7 @@ def _reference_rate_history(
     start_time: dt.datetime,
     end_time: dt.datetime,
 ) -> pd.DataFrame:
-    meta_table = DailyIndexValuesStorage.get_meta_table()
+    meta_table = ValmerDailyIndexValuesStorage.get_meta_table()
     if meta_table is None:
         raise RuntimeError(
             "Reference-rate storage is not bound; attach the core markets runtime first."

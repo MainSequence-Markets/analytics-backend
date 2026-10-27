@@ -152,7 +152,7 @@ def test_reference_rate_read_is_bounded_by_dates_identifiers_and_columns(monkeyp
 
     meta_table = object()
     monkeypatch.setattr(
-        mexico_us_service.DailyIndexValuesStorage,
+        mexico_us_service.ValmerDailyIndexValuesStorage,
         "get_meta_table",
         lambda: meta_table,
     )

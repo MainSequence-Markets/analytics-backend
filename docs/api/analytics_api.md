@@ -250,8 +250,8 @@ Push only after:
   and `0022` tables and columns that 3.0 reads. A 3.0 development build of the Markets API
   that predates `AssetSnapshots.latest` and the values `offset` answers the first with 404 and
   ignores the second, which would repeat the first page of a values request above 5,000 rows;
-- the Valmer deployment runs the release the vendored wheel was built from, with its migration
-  applied. A table that does not exist yet fails the routes that read it;
+- the Valmer deployment runs valmer-connectors 0.2.0 with its migration applied through
+  revision `0003`. A table that does not exist yet fails the routes that read it;
 - `MARKETS_REGISTRY_WRITERS` lists the workload User (see [Access](#access)).
 
 ### No migration Job

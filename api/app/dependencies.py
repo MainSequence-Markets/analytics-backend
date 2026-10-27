@@ -302,11 +302,7 @@ def _attach_markets_runtime() -> None:
             len(_PRICING_RUNTIME_MODEL_NAMES),
             ",".join(_PRICING_RUNTIME_MODEL_NAMES),
         )
-        _RUNTIME_RESULT = runtime.bootstrap(
-            timeout=DEFAULT_RUNTIME_TIMEOUT,
-            seed_static_rows=False,
-            extra_markets_models=runtime.markets_analytics_models(),
-        )
+        _RUNTIME_RESULT = runtime.bootstrap(timeout=DEFAULT_RUNTIME_TIMEOUT)
     except BaseException as exc:
         _RUNTIME_ERROR = exc
         LOGGER.exception("analytics_runtime_stage_failed stage=pricing")

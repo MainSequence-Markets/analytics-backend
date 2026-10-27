@@ -2971,7 +2971,7 @@ def test_portfolio_competition_runtime_profile_is_limited_to_analytics():
 
 def test_portfolio_competition_core_runtime_extends_valmer_market_profile():
     from valmer_connectors.data_nodes.canonical_index_values import (
-        DailyIndexValuesStorage,
+        ValmerDailyIndexValuesStorage,
     )
 
     selectors = runtime.markets_analytics_market_model_selectors()
@@ -2982,7 +2982,7 @@ def test_portfolio_competition_core_runtime_extends_valmer_market_profile():
     assert selector_names[:4] == ["AssetType", "Asset", "IndexType", "Index"]
     assert "ValmerAssetDetailsTable" in selector_names
     assert "ValmerVectorPricesStorage" in selector_names
-    assert DailyIndexValuesStorage in selectors
+    assert ValmerDailyIndexValuesStorage in selectors
     assert "PortfolioTable" in selector_names
     assert "PortfolioWeightsStorage" in selector_names
 
@@ -3035,7 +3035,9 @@ def test_markets_analytics_runtime_schema_batches_use_canonical_resolvers():
         "AssetSnapshotsStorage",
         "ValmerAssetDetailsTable",
         "ValmerVectorPricesStorage",
-        "IndexValuesStorage_1d",
+        "IndexValuesStorage_valmer_connectors_1d",
+        "DiscountCurvesStorage_valmer_valmer_connectors",
+        "IndexFixingsStorage_valmer_valmer_connectors",
         "PortfolioWeightsStorage",
     ]
     assert batches["pricing"] == [
@@ -3049,54 +3051,49 @@ def test_markets_analytics_runtime_schema_batches_use_canonical_resolvers():
         "PricingMarketDataSetTable",
         "PricingMarketDataSetBindingTable",
         "PricingMarketDataSetCurveBindingTable",
-        "DiscountCurvesStorage",
-        "IndexFixingsStorage",
         "AssetPricingDetailsStorage",
     ]
 
 
 def test_runtime_bootstrap_short_circuits_after_first_success(monkeypatch):
     calls = []
-    fake_module = types.SimpleNamespace(
-        bootstrap_runtime=lambda **kwargs: calls.append(kwargs) or {"runtime": "attached"}
+    monkeypatch.setitem(
+        sys.modules,
+        "msm_pricing.bootstrap",
+        types.SimpleNamespace(
+            attach_pricing_schemas=lambda **kwargs: calls.append(("pricing", kwargs)) or "pricing"
+        ),
     )
-
-    monkeypatch.setitem(sys.modules, "valmer_connectors.instruments.bootstrap", fake_module)
+    monkeypatch.setitem(
+        sys.modules,
+        "valmer_connectors.meta_tables.valmer_asset_details",
+        types.SimpleNamespace(
+            ensure_valmer_asset_detail_runtime=lambda **kwargs: (
+                calls.append(("valmer", kwargs)) or "details"
+            )
+        ),
+    )
+    monkeypatch.setattr(
+        runtime,
+        "bootstrap_markets_analytics_core",
+        lambda **kwargs: calls.append(("core", kwargs)),
+    )
+    monkeypatch.setattr(runtime, "markets_analytics_pricing_models", lambda: ["CurveModel"])
     monkeypatch.setattr(runtime, "_BOOTSTRAPPED", False)
     monkeypatch.setattr(runtime, "_BOOTSTRAP_RESULT", None)
-    monkeypatch.setattr(runtime, "_STATIC_ROWS_SEEDED", False)
-    monkeypatch.setattr(runtime, "_project_extra_models", lambda: ["ModelA"])
 
     first = runtime.bootstrap(timeout=(1.0, 2.0))
     second = runtime.bootstrap(timeout=(3.0, 4.0))
 
-    assert first == {"runtime": "attached"}
+    assert first == {"pricing_context": "pricing", "valmer_asset_details_context": "details"}
     assert second == first
-    assert len(calls) == 1
-    assert calls[0]["extra_markets_models"] == ["ModelA"]
-    assert calls[0]["seed_static_rows"] is False
-    assert calls[0]["timeout"] == (1.0, 2.0)
-
-
-def test_runtime_bootstrap_can_seed_after_attach_only(monkeypatch):
-    calls = []
-    fake_module = types.SimpleNamespace(
-        bootstrap_runtime=lambda **kwargs: (
-            calls.append(kwargs) or {"seed_static_rows": kwargs["seed_static_rows"]}
-        )
-    )
-
-    monkeypatch.setitem(sys.modules, "valmer_connectors.instruments.bootstrap", fake_module)
-    monkeypatch.setattr(runtime, "_BOOTSTRAPPED", False)
-    monkeypatch.setattr(runtime, "_BOOTSTRAP_RESULT", None)
-    monkeypatch.setattr(runtime, "_STATIC_ROWS_SEEDED", False)
-    monkeypatch.setattr(runtime, "_project_extra_models", lambda: ["ModelA"])
-
-    runtime.bootstrap()
-    runtime.bootstrap(seed_static_rows=True)
-    runtime.bootstrap(seed_static_rows=True)
-
-    assert [call["seed_static_rows"] for call in calls] == [False, True]
+    # The pricing stage reuses the core stage's engine: msm.start_engine takes one
+    # configuration per process.
+    assert calls == [
+        ("core", {"timeout": (1.0, 2.0)}),
+        ("pricing", {"models": ["CurveModel"], "timeout": (1.0, 2.0)}),
+        ("valmer", {"timeout": (1.0, 2.0)}),
+    ]
 
 
 def test_api_runtime_warmup_does_not_block_health_readiness(monkeypatch, caplog):
@@ -3118,7 +3115,7 @@ def test_api_runtime_warmup_does_not_block_health_readiness(monkeypatch, caplog)
         captured["pricing"].update(kwargs)
         pricing_entered.set()
         pricing_release.wait(timeout=5.0)
-        return {"runtime": "ready", "seed_static_rows": kwargs["seed_static_rows"]}
+        return {"runtime": "ready"}
 
     monkeypatch.setattr(
         api_dependencies.runtime,
@@ -3185,12 +3182,9 @@ def test_api_runtime_warmup_does_not_block_health_readiness(monkeypatch, caplog)
     pricing_release.set()
     assert api_dependencies._RUNTIME_READY.wait(timeout=1.0)
     assert api_dependencies.runtime_status()["status"] == "ready"
-    assert api_dependencies.require_markets_runtime() == {
-        "runtime": "ready",
-        "seed_static_rows": False,
-    }
+    assert api_dependencies.require_markets_runtime() == {"runtime": "ready"}
     assert captured["core"]["timeout"] == api_dependencies.DEFAULT_RUNTIME_TIMEOUT
-    assert captured["pricing"]["extra_markets_models"] == ["PortfolioCompetitionModel"]
+    assert captured["pricing"] == {"timeout": api_dependencies.DEFAULT_RUNTIME_TIMEOUT}
     log_messages = [record.getMessage() for record in caplog.records]
     assert any(
         "analytics_runtime_stage_started stage=core model_count=2 "

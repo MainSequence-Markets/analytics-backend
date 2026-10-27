@@ -20,13 +20,9 @@ client 0.1.57 or later (`mainsequence-metatable`, imported as `metatables`) and 
 floors those are. ms-markets 3.0 provides `msm.client` and the remote row backend that reach the
 Markets API (ADR 0047), and its `msm.api.http` module provides the `core.tabular_frame@v1`
 response models, which leave unset optional fields out of the response instead of sending
-`null`, which the contract rejects. `valmer-connectors` resolves from the wheel vendored in
-`vendor/` (see [vendor/README.md](vendor/README.md)), so local and isolated release builds
-resolve the same inputs. It supports Python 3.13.
-
-`uv.lock` and `requirements.txt` still resolve ms-markets 2.2.10: the vendored Valmer 0.1.48
-wheel requires exactly `ms-markets==2.2.10`, so the lock can be regenerated only once ms-markets
-3.0.0 is on PyPI and a Valmer wheel that accepts it is vendored.
+`null`, which the contract rejects. `valmer-connectors` resolves from its public Git tag
+`v0.2.0`, the release that owns its curves, fixings and daily Index values and requires
+ms-markets 3.0.0. It supports Python 3.13.
 
 After a dependency change, refresh `uv.lock`, `.venv` and `requirements.txt` with
 `.venv/bin/mainsequence code-repository sync --path .` and commit them with the change. Since SDK
@@ -87,8 +83,8 @@ Push only after:
 - its Markets deployment runs ms-markets 3.0.0 with its migration applied through revision
   `0022`, so the Markets API serves the remote row routes (including `AssetSnapshots.latest`),
   the portfolio dataset catalog and the multi-portfolio values (with `offset` paging) and
-  weights frames, and its Valmer deployment runs the release the vendored wheel was built from,
-  with its migration applied;
+  weights frames, and its Valmer deployment runs valmer-connectors 0.2.0 with its migration
+  applied through revision `0003`;
 - the release's workload User has Reader on the `mainsequence.markets` and `valmer_connectors`
   MetaTables namespaces, which the routes still on the runtime read (fixed income, curve
   scenarios, Single Security, maturity data, holders);

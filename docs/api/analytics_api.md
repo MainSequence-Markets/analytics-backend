@@ -240,14 +240,14 @@ Push only after:
   unknown `/runtime-context/` fields, so the 0.1.20 client's failure against older APIs
   ([MetaTables #33](https://github.com/mainsequence-projects/MetaTables/issues/33)) does not
   apply;
-- the Markets deployment runs ms-markets 3.0.0 with its migration applied through revision
+- the Markets deployment runs ms-markets 3.0.1 with its migration applied through revision
   `0022`: the Markets API then serves the remote row routes (`/api/v1/rows/`, including
   `AssetSnapshots.latest`), the portfolio dataset catalog and the multi-portfolio values (with
   `offset` paging) and weights frames this API calls, and the runtime routes find the `0021`
   and `0022` tables and columns that 3.0 reads. A 3.0 development build of the Markets API
   that predates `AssetSnapshots.latest` and the values `offset` answers the first with 404 and
   ignores the second, which would repeat the first page of a values request above 5,000 rows;
-- the Valmer deployment runs valmer-connectors 0.2.0 with its migration applied through
+- the Valmer deployment runs valmer-connectors 0.2.1 with its migration applied through
   revision `0003`. A table that does not exist yet fails the routes that read it.
 
 ### No migration Job

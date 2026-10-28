@@ -4,9 +4,10 @@ Portfolio groups, selection, values and latest weights, market-data sets, curve 
 portfolio curve links read Markets through the Markets API (ms-markets ADR 0047) and need no
 local Markets runtime. What the Markets API cannot serve yet still needs it:
 
-- the maturity, exposure and diagnostics sections (Valmer quotes and pricing details) and
-  every curve-scenario route (a valuation context of curves, observations and fixings) wait
-  for the pricing runtime and run their row calls on it (``runtime_row_calls``), as before.
+- the maturity, exposure and diagnostics sections (pricing details; their Valmer quotes come
+  from the Valmer data API) and every curve-scenario route (a valuation context of curves,
+  observations and fixings) wait for the pricing runtime and run their row calls on it
+  (``runtime_row_calls``), as before.
 """
 
 from __future__ import annotations

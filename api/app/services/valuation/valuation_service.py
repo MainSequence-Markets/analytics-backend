@@ -23,8 +23,8 @@ from api.app.services.valuation.pricing_assets import (
     read_latest_valmer_quotes,
     resolve_assets_by_identifier,
 )
-from src.marketsanalytics.local_valmer.vector_quotes import quote_map
 from src.marketsanalytics.settings import DEFAULT_CURVE_QUOTE_SIDE, VALUATION_COLUMN
+from src.marketsanalytics.valuation_quotes import quote_map
 
 StageRecorder = Callable[..., None]
 

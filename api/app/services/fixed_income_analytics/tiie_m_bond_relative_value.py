@@ -1,4 +1,4 @@
-"""Valmer M-Bond snapshot and persisted TIIE curve composition."""
+"""Valmer M-Bond snapshot (Valmer data API) and persisted TIIE curve composition."""
 
 from __future__ import annotations
 
@@ -13,12 +13,6 @@ from msm_pricing.api.market_data_bindings import (
 )
 from msm_pricing.scenarios.curves import CurveScenario
 from msm_pricing.settings import PRICING_CONCEPT_DISCOUNT_CURVES
-from sqlalchemy import asc, select
-from valmer_connectors.data_nodes.valmer_vector_storage import ValmerVectorPricesStorage
-from valmer_connectors.meta_tables.valmer_asset_details import (
-    ValmerAssetDetailsTable,
-    ensure_valmer_asset_detail_runtime,
-)
 
 from api.app.contracts.fixed_income_analytics.tiie_m_bond_relative_value import (
     TiieMBondRelativeValueRequest,
@@ -44,9 +38,22 @@ from src.marketsanalytics.local_ms_markets.curve_data import (
     discount_curve_data_interface,
     latest_discount_curve_observations,
 )
+from src.marketsanalytics.platform import valmer_api
 
 M_BOND_SECURITY_TYPE = "M"
 M_BOND_QUERY_LIMIT = 100
+M_BOND_SNAPSHOT_COLUMNS = (
+    "asset_identifier",
+    "series",
+    "name",
+    "maturity_date",
+    "yield_rate",
+    "clean_price",
+    "dirty_price",
+    "duration",
+    "liquidity",
+    "valuation_date",
+)
 TIIE_CURVE_IDENTIFIER = "VALMER_TIIE_OVERNIGHT"
 
 
@@ -55,9 +62,8 @@ def tiie_m_bond_relative_value(
 ) -> TiieMBondRelativeValueResponse:
     """Compare current M-Bond yields with maturity-matched TIIE swap rates."""
 
-    context = ensure_valmer_asset_detail_runtime()
-    valuation_time = bonds.resolve_valuation_time(context, request.valuation_date)
-    bond_rows = pd.DataFrame(_current_m_bonds(context, valuation_time=valuation_time))
+    valuation_time = bonds.resolve_valuation_time(request.valuation_date)
+    bond_rows = pd.DataFrame(_current_m_bonds(valuation_time=valuation_time))
     observation, curve_effective_time, source_binding = _curve_observation(
         valuation_time=valuation_time,
         market_data_set=request.market_data_set,
@@ -112,42 +118,23 @@ def tiie_m_bond_relative_value(
     )
 
 
-def _current_m_bonds(
-    context: object,
-    *,
-    valuation_time: dt.datetime,
-) -> list[dict[str, object]]:
-    details = ValmerAssetDetailsTable.__table__
-    vector = ValmerVectorPricesStorage.__table__
-    statement = (
-        select(
-            details.c.valmer_unique_identifier.label("asset_identifier"),
-            details.c.series.label("series"),
-            details.c.full_name.label("name"),
-            details.c.maturity_date.label("maturity_date"),
-            vector.c.yield_rate.label("yield_rate"),
-            vector.c.clean_price.label("clean_price"),
-            vector.c.dirty_price.label("dirty_price"),
-            vector.c.duration.label("duration"),
-            vector.c.liquidity.label("liquidity"),
-            vector.c.time_index.label("valuation_date"),
-        )
-        .select_from(
-            details.join(
-                vector,
-                details.c.valmer_unique_identifier == vector.c.asset_identifier,
-            )
-        )
-        .where(
-            details.c.security_type == M_BOND_SECURITY_TYPE,
-            vector.c.time_index == valuation_time,
-            vector.c.yield_rate.is_not(None),
-            details.c.maturity_date > valuation_time.date(),
-        )
-        .order_by(asc(details.c.maturity_date), asc(details.c.valmer_unique_identifier))
-        .limit(M_BOND_QUERY_LIMIT)
+def _current_m_bonds(*, valuation_time: dt.datetime) -> list[dict[str, object]]:
+    """Quoted type-M rows maturing after the valuation date, nearest maturity first."""
+
+    frame = valmer_api.valmer_data_client().bond_snapshot(
+        valuation_date=valuation_time.date(),
+        security_types=[M_BOND_SECURITY_TYPE],
+        detail_columns=["series", "full_name", "maturity_date"],
+        vector_columns=["yield_rate", "clean_price", "dirty_price", "duration", "liquidity"],
+        require_yield=True,
+        require_future_maturity=True,
+        order_by="maturity",
+        limit=M_BOND_QUERY_LIMIT,
     )
-    return bonds.execute_rows(context, statement)
+    if frame.empty:
+        return []
+    frame = frame.rename(columns={"full_name": "name", "time_index": "valuation_date"})
+    return frame.loc[:, list(M_BOND_SNAPSHOT_COLUMNS)].to_dict(orient="records")
 
 
 def _curve_observation(

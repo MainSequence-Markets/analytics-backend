@@ -111,3 +111,95 @@ def _offline_markets_api():
         remote.use_runtime_backend()
     else:
         remote.use_remote_backend(previous)
+
+
+FAKE_VALMER_DATA_API_URL = "https://valmer-data-api.test"
+
+
+@dataclass(frozen=True)
+class _JsonResponse:
+    status_code: int
+    payload: object
+
+    def json(self) -> object:
+        return self.payload
+
+
+def tabular_frame(rows: list[dict], *, meta: dict | None = None) -> dict:
+    """A ``core.tabular_frame@v1`` payload as the Valmer data API sends it."""
+
+    columns: list[str] = []
+    for row in rows:
+        for key in row:
+            if key not in columns:
+                columns.append(key)
+    frame: dict = {"status": "ready", "columns": columns, "rows": rows}
+    if meta is not None:
+        frame["meta"] = meta
+    return frame
+
+
+class FakeValmerDataApi:
+    """Answers Valmer data API routes in tests; ``calls`` records every request sent.
+
+    ``on(method, path, answer)`` registers a payload, or a callable taking the recorded request
+    and returning a payload or a ``(status_code, payload)`` pair.
+    """
+
+    def __init__(self) -> None:
+        self.calls: list[dict] = []
+        self.handlers: dict[tuple[str, str], object] = {}
+
+    def on(self, method: str, path: str, answer: object) -> None:
+        self.handlers[(method, path)] = answer
+
+    def requests_to(self, path: str) -> list[dict]:
+        return [call for call in self.calls if call["path"] == path]
+
+    def request(self, method, url, *, json=None, params=None, headers=None) -> _JsonResponse:
+        path = url.removeprefix(FAKE_VALMER_DATA_API_URL)
+        call = {"method": method, "path": path, "json": json, "params": params}
+        self.calls.append(call)
+        answer = self.handlers.get((method, path))
+        if answer is None:
+            raise AssertionError(f"unexpected Valmer data API call {method} {path} {json or params}")
+        result = answer(call) if callable(answer) else answer
+        if isinstance(result, tuple):
+            return _JsonResponse(*result)
+        return _JsonResponse(200, result)
+
+
+class _OfflineValmerDataApi:
+    def request(self, method, url, **_kwargs):
+        raise AssertionError(
+            f"A test reached the Valmer data API ({method} {url}); use the valmer_data_api "
+            "fixture of tests/conftest.py."
+        )
+
+
+@pytest.fixture(autouse=True)
+def _offline_valmer_data_api(monkeypatch):
+    """Give every test an offline Valmer data API client, so none can discover the real one."""
+
+    from src.marketsanalytics.platform import valmer_api
+
+    monkeypatch.setattr(
+        valmer_api,
+        "_CLIENT",
+        valmer_api.ValmerDataClient(FAKE_VALMER_DATA_API_URL, session=_OfflineValmerDataApi()),
+    )
+
+
+@pytest.fixture
+def valmer_data_api(monkeypatch) -> FakeValmerDataApi:
+    """Answer the process's Valmer data API client from a ``FakeValmerDataApi``."""
+
+    from src.marketsanalytics.platform import valmer_api
+
+    fake = FakeValmerDataApi()
+    monkeypatch.setattr(
+        valmer_api,
+        "_CLIENT",
+        valmer_api.ValmerDataClient(FAKE_VALMER_DATA_API_URL, session=fake),
+    )
+    return fake

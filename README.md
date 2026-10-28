@@ -20,9 +20,8 @@ client 0.1.57 or later (`mainsequence-metatable`, imported as `metatables`) and 
 floors those are. ms-markets 3.0 provides `msm.client` and the remote row backend that reach the
 Markets API (ADR 0047), and its `msm.api.http` module provides the `core.tabular_frame@v1`
 response models, which leave unset optional fields out of the response instead of sending
-`null`, which the contract rejects. `valmer-connectors` resolves from its public Git tag
-`v0.2.3`, the release that owns its curves, fixings and daily Index values and requires
-ms-markets 3.0.2. It supports Python 3.13.
+`null`, which the contract rejects. It installs nothing from Valmer: Valmer data comes from the
+Valmer data API (valmer-connectors ADR 0010). It supports Python 3.13.
 
 After a dependency change, refresh `uv.lock`, `.venv` and `requirements.txt` with
 `.venv/bin/mainsequence code-repository sync --path .` and commit them with the change. Since SDK
@@ -55,7 +54,10 @@ Locally as when deployed, the API reaches Markets registries and portfolio time 
 the Markets API of the Main Sequence Environment that the SDK session selects (ms-markets ADR
 0047), and the tables its remaining runtime routes read through that Environment's MetaTables
 API; it never calls `configure_local_client()`. `MARKETS_API_URL` (and `MARKETS_API_TOKEN`)
-point it at another Markets API. MetaTables releases its API and clients together, so that API
+point it at another Markets API. Valmer data comes from the Valmer data API of the same
+Environment, the `valmer_data_api` release of the `valmer-connectors` repository;
+`VALMER_DATA_API_URL` (and `VALMER_DATA_API_TOKEN`) point it at another one. MetaTables releases
+its API and clients together, so that API
 must run 0.1.57 or later, the client's release. Every call runs as the process's own identity,
 not the caller's: locally the signed-in developer, deployed the release's workload User. See
 [Markets API Boundary](docs/api/analytics_api.md#markets-api-boundary) and [Deploy](#deploy).
@@ -84,12 +86,12 @@ Push only after:
 - its Markets deployment runs ms-markets 3.0.2 with its migration applied through revision
   `0022`, so the Markets API serves the remote row routes (including `AssetSnapshots.latest`),
   the portfolio dataset catalog and the multi-portfolio values (with `offset` paging) and
-  weights frames, and its Valmer deployment runs valmer-connectors 0.2.3 with its migration
-  applied through revision `0003`;
-- the release's workload User has Reader on the `mainsequence.markets` and `valmer_connectors`
-  MetaTables namespaces, which the routes still on the runtime read (fixed income, curve
-  scenarios, Single Security, maturity data, holders). The User needs no Writer on any Markets
-  table.
+  weights frames, and its Valmer deployment serves the Valmer data API (`valmer-data-api`,
+  valmer-connectors ADR 0010) with its migration applied through revision `0003`;
+- the release's workload User has Reader on the `mainsequence.markets` MetaTables namespace, which
+  the routes still on the runtime read (curve scenarios, Single Security, the CETE and TIIE
+  screens, maturity data, holders), and on the Valmer curve and fixing tables the pricing bindings
+  name. It needs no grant on any other Valmer table and no Writer on any Markets table.
 
 The workflow has no migration Job because the repository owns no migration provider: every table
 the API reads or writes belongs to ms-markets or Valmer, and the ms-markets and Valmer deployments

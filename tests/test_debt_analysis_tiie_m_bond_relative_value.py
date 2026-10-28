@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pandas as pd
 import pytest
+from conftest import tabular_frame
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -151,23 +152,45 @@ def test_tiie_m_bond_openapi_operation_is_registered() -> None:
     assert operation["operationId"] == "fixedIncomeAnalyticsTiieMBondRelativeValue"
 
 
-def test_m_bond_snapshot_query_is_bounded_and_type_m_only(monkeypatch) -> None:
-    captured: dict[str, object] = {}
+def test_m_bond_snapshot_is_a_bounded_type_m_bond_snapshot(valmer_data_api) -> None:
+    valmer_data_api.on(
+        "POST",
+        "/api/v1/bonds/snapshot/",
+        tabular_frame(
+            [
+                {
+                    "asset_uid": "asset-1",
+                    "asset_identifier": "M_BONOS_280302",
+                    "series": "280302",
+                    "full_name": "Bono M 280302",
+                    "maturity_date": "2028-03-02",
+                    "yield_rate": 8.1,
+                    "clean_price": 99.0,
+                    "dirty_price": 99.5,
+                    "duration": 1.4,
+                    "liquidity": 1.0,
+                    "time_index": "2026-07-17T23:59:59Z",
+                }
+            ]
+        ),
+    )
+    valuation_time = dt.datetime(2026, 7, 17, 23, 59, 59, tzinfo=dt.UTC)
 
-    def capture(context, statement):
-        captured["statement"] = statement
-        return []
+    rows = tiie_rv_service._current_m_bonds(valuation_time=valuation_time)
 
-    monkeypatch.setattr(tiie_rv_service.bonds, "execute_rows", capture)
-    valuation_time = dt.datetime(2026, 7, 17, tzinfo=dt.UTC)
-
-    assert tiie_rv_service._current_m_bonds(object(), valuation_time=valuation_time) == []
-
-    statement = captured["statement"]
-    sql = str(statement.compile(compile_kwargs={"literal_binds": True}))
-    assert "security_type = 'M'" in sql
-    assert "LIMIT 100" in sql
-    assert tuple(statement.selected_columns.keys()) == (
+    (call,) = valmer_data_api.calls
+    assert call["json"] == {
+        "valuation_date": "2026-07-17",
+        "security_types": ["M"],
+        "detail_columns": ["series", "full_name", "maturity_date"],
+        "vector_columns": ["yield_rate", "clean_price", "dirty_price", "duration", "liquidity"],
+        "require_yield": True,
+        "require_future_maturity": True,
+        "order_by": "maturity",
+        "limit": 100,
+        "offset": 0,
+    }
+    assert tuple(rows[0]) == (
         "asset_identifier",
         "series",
         "name",
@@ -179,6 +202,7 @@ def test_m_bond_snapshot_query_is_bounded_and_type_m_only(monkeypatch) -> None:
         "liquidity",
         "valuation_date",
     )
+    assert rows[0]["name"] == "Bono M 280302"
 
 
 def _curve_node(days: int, rate: float, tenor: str) -> dict[str, object]:

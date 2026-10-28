@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pandas as pd
 import pytest
+from conftest import tabular_frame
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -195,7 +196,7 @@ def test_portfolio_scope_preserves_group_and_portfolio_provenance(monkeypatch) -
     assert resolved.asset_count == 1
 
 
-def test_comparison_route_is_typed_and_waits_for_core_runtime(monkeypatch) -> None:
+def test_comparison_route_is_typed_and_needs_no_markets_runtime(monkeypatch) -> None:
     calls: list[int] = []
     frame = dataframe_to_tabular_frame(
         pd.DataFrame([{"asset_identifier": "91_ACME_27"}]),
@@ -218,7 +219,7 @@ def test_comparison_route_is_typed_and_waits_for_core_runtime(monkeypatch) -> No
     )
     monkeypatch.setattr(
         fixed_income_router,
-        "require_core_markets_runtime",
+        "require_markets_runtime",
         lambda **_: calls.append(1),
     )
     monkeypatch.setattr(fixed_income_router, "bond_comparison", lambda request: response)
@@ -233,7 +234,128 @@ def test_comparison_route_is_typed_and_waits_for_core_runtime(monkeypatch) -> No
 
     assert api_response.status_code == 200
     assert api_response.json()["instruments"]["rows"][0]["asset_identifier"] == "91_ACME_27"
-    assert calls == [1]
+    assert calls == []
+
+
+def test_comparison_sends_the_market_universe_request(monkeypatch, valmer_data_api) -> None:
+    _answer_valuation_dates(valmer_data_api)
+    rows = [
+        _comparison_row("91_ACME_27", "ACME", "27", 1.0, 3.0, dt.date(2027, 7, 17)),
+        _comparison_row("91_ACME_28", "ACME", "28", 2.0, 5.0, dt.date(2028, 7, 17)),
+    ]
+    valmer_data_api.on(
+        "POST",
+        "/api/v1/bond-comparison/universe/",
+        tabular_frame(rows, meta={"total_rows": 2, "valuation_time": "2026-07-17T23:59:59Z"}),
+    )
+
+    response = bond_comparison_service.bond_comparison(
+        BondComparisonRequest(security_types=["91"], axis="spread", min_days=30)
+    )
+
+    (call,) = valmer_data_api.requests_to("/api/v1/bond-comparison/universe/")
+    assert call["json"] == {
+        "valuation_date": "2026-07-17",
+        "security_types": ["91"],
+        "issuers": [],
+        "currencies": [],
+        "sectors": [],
+        "ratings": [],
+        "rate_types": [],
+        "reset_types": [],
+        "min_days": 30,
+        "max_days": 12000,
+        "axis": "spread",
+        "max_rows": bond_comparison_service.MAX_COMPARISON_ROWS,
+    }
+    assert response.valuation_date == dt.date(2026, 7, 17)
+    assert len(response.instruments.rows) == 2
+
+
+def test_comparison_scopes_the_universe_to_portfolio_holdings(monkeypatch, valmer_data_api) -> None:
+    _answer_valuation_dates(valmer_data_api)
+    # The fake answers one row whatever the scope; the request is what is under test.
+    row = _comparison_row("91_ACME_27", "ACME", "27", 1.0, 3.0, dt.date(2027, 7, 17))
+    valmer_data_api.on(
+        "POST",
+        "/api/v1/bond-comparison/universe/",
+        tabular_frame([row], meta={"total_rows": 1}),
+    )
+    monkeypatch.setattr(
+        bond_comparison_service,
+        "resolve_portfolio_asset_universe",
+        lambda group_uids, portfolio_uids: asset_universe_service.PortfolioAssetUniverse(
+            (), {}, group_count=1, portfolio_count=0
+        ),
+    )
+
+    bond_comparison_service.bond_comparison(
+        BondComparisonRequest(scope="portfolio_universe", group_uids=["group-a"])
+    )
+
+    (call,) = valmer_data_api.requests_to("/api/v1/bond-comparison/universe/")
+    assert call["json"]["asset_identifiers"] == []
+
+
+def test_an_oversized_universe_is_refused(valmer_data_api) -> None:
+    _answer_valuation_dates(valmer_data_api)
+    valmer_data_api.on(
+        "POST",
+        "/api/v1/bond-comparison/universe/",
+        tabular_frame([], meta={"total_rows": bond_comparison_service.MAX_COMPARISON_ROWS + 1}),
+    )
+
+    with pytest.raises(bond_comparison_service.BondComparisonUniverseTooLarge, match="2,001"):
+        bond_comparison_service.bond_comparison(BondComparisonRequest(security_types=["91"]))
+
+
+def test_comparison_filters_take_dimensions_from_the_valmer_data_api(valmer_data_api) -> None:
+    _answer_valuation_dates(valmer_data_api)
+    valmer_data_api.on(
+        "GET",
+        "/api/v1/bond-comparison/filters/",
+        {
+            "valuation_dates": ["2026-07-17"],
+            "selected_valuation_date": "2026-07-17",
+            "security_types": ["91", "M"],
+            "issuers": ["ACME"],
+            "currencies": ["MXN"],
+            "sectors": ["Industrial"],
+            "ratings": ["HR AA"],
+            "reset_types": ["Fixed Rate"],
+            "instrument_count": 12,
+        },
+    )
+
+    response = bond_comparison_service.bond_comparison_filters(
+        valuation_date=dt.date(2026, 7, 16),
+        security_type=" 91 ",
+    )
+
+    (call,) = valmer_data_api.requests_to("/api/v1/bond-comparison/filters/")
+    assert call["params"] == {"valuation_date": "2026-07-16", "security_type": "91"}
+    assert response.valuation_dates == [dt.date(2026, 7, 17), dt.date(2026, 7, 16)]
+    assert response.selected_valuation_date == dt.date(2026, 7, 16)
+    assert response.issuers == ["ACME"]
+    assert response.min_days == bond_comparison_service.DEFAULT_MIN_DAYS
+    assert response.max_days == bond_comparison_service.DEFAULT_MAX_DAYS
+    assert response.instrument_count == 12
+
+
+@pytest.fixture(autouse=True)
+def _clear_comparison_caches(monkeypatch) -> None:
+    from api.app.services.fixed_income_analytics import bonds
+
+    monkeypatch.setattr(bonds, "_VALUATION_TIME_CACHE", None)
+    monkeypatch.setattr(bond_comparison_service, "_FILTER_CACHE", {})
+
+
+def _answer_valuation_dates(fake) -> None:
+    fake.on(
+        "GET",
+        "/api/v1/vector/valuation-dates/",
+        {"valuation_dates": ["2026-07-17T23:59:59Z", "2026-07-16T23:59:59Z"]},
+    )
 
 
 def test_comparison_openapi_operations_are_registered() -> None:

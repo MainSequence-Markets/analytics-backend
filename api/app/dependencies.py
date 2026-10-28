@@ -131,7 +131,7 @@ def runtime_status(*, start: bool = False) -> dict[str, object]:
             status="starting",
             core_status=core_status,
             message=(
-                "Attaching portfolio, market-data, and Valmer schemas."
+                "Attaching portfolio and market-data schemas."
                 if _CORE_RUNTIME_MODEL_NAMES
                 else "Resolving analytics runtime schema batches."
             ),

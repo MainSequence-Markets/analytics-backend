@@ -1,17 +1,17 @@
-"""Governed Valmer and reference-rate composition for Mexico-US Spread."""
+"""Valmer M-Bond history and Markets reference-rate composition for Mexico-US Spread.
+
+M-Bond yields come from the Valmer data API. The FRED and Banco de Mexico reference rates
+are daily Index values, read through the Markets API's Index dataset routes, so this module
+never names the table that holds them.
+"""
 
 from __future__ import annotations
 
 import datetime as dt
+from collections.abc import Mapping, Sequence
+from typing import Any
 
 import pandas as pd
-from metatables import TimeIndexTableRef
-from valmer_connectors.data_nodes.canonical_index_values import (
-    ValmerDailyIndexValuesStorage,
-)
-from valmer_connectors.meta_tables.valmer_asset_details import (
-    ensure_valmer_asset_detail_runtime,
-)
 
 from api.app.contracts.fixed_income_analytics.mexico_us_spread import (
     MexicoUSSpreadRequest,
@@ -34,6 +34,7 @@ from src.marketsanalytics.fixed_income.mexico_us_spread import (
     MexicoUSSpreadAnalysis,
     build_mexico_us_spread,
 )
+from src.marketsanalytics.platform.markets_api import markets_client
 
 WINDOW_YEARS = {"1y": 1, "3y": 3, "5y": 5}
 REFERENCE_RATE_IDENTIFIERS = (
@@ -41,12 +42,15 @@ REFERENCE_RATE_IDENTIFIERS = (
     BANXICO_POLICY_IDENTIFIER,
     FED_POLICY_IDENTIFIER,
 )
+REFERENCE_RATE_CADENCE = "1d"
+INDEX_VALUES_PAGE_SIZE = 5000
+"""Largest ``limit`` the Markets Index dataset values route accepts."""
+MAX_INDEX_VALUES_PAGES = 50
 
 
 def mexico_us_spread(request: MexicoUSSpreadRequest) -> MexicoUSSpreadResponse:
     """Read bounded source histories and calculate Mexico-minus-U.S. spreads."""
 
-    context = ensure_valmer_asset_detail_runtime()
     requested_end = _requested_end(request.valuation_date)
     query_start = (
         pd.Timestamp(requested_end)
@@ -55,7 +59,6 @@ def mexico_us_spread(request: MexicoUSSpreadRequest) -> MexicoUSSpreadResponse:
     ).to_pydatetime()
     universe_history = pd.DataFrame(
         m_bond_universe_history(
-            context,
             start_time=query_start,
             end_time=requested_end,
         )
@@ -133,29 +136,112 @@ def _reference_rate_history(
     start_time: dt.datetime,
     end_time: dt.datetime,
 ) -> pd.DataFrame:
-    meta_table = ValmerDailyIndexValuesStorage.get_meta_table()
-    if meta_table is None:
-        raise RuntimeError(
-            "Reference-rate storage is not bound; attach the core markets runtime first."
+    """Daily reference-rate observations, read through the Markets Index dataset routes."""
+
+    from msm.api.indices import Index
+
+    indexes = Index.get_many_by_unique_identifier(list(REFERENCE_RATE_IDENTIFIERS))
+    client = markets_client()
+    frames: list[pd.DataFrame] = []
+    for identifier in REFERENCE_RATE_IDENTIFIERS:
+        index = indexes.get(identifier)
+        if index is None:
+            continue
+        dataset = _daily_values_dataset(client, index_uid=str(index.uid))
+        if dataset is None:
+            continue
+        frames.append(
+            _index_values(
+                client,
+                index_uid=str(index.uid),
+                meta_table_uid=dataset,
+                start_time=start_time,
+                end_time=end_time,
+            )
         )
-    frame = TimeIndexTableRef.from_meta_table(meta_table).get_df_between_dates(
-        start_date=start_time,
-        end_date=end_time,
-        dimension_filters={"index_identifier": list(REFERENCE_RATE_IDENTIFIERS)},
-        columns=["time_index", "index_identifier", "value"],
-    )
-    if frame.empty:
+    frames = [frame for frame in frames if not frame.empty]
+    if not frames:
         return pd.DataFrame(columns=["time_index", "index_identifier", "rate"])
-    index_columns = [
-        name for name in frame.index.names if name is not None and name not in frame.columns
-    ]
-    if index_columns:
-        frame = frame.reset_index(level=index_columns)
+    frame = pd.concat(frames, ignore_index=True)
     normalized = frame.loc[:, ["time_index", "index_identifier", "value"]].copy()
+    normalized["time_index"] = pd.to_datetime(normalized["time_index"], utc=True, errors="coerce")
     # Canonical Index storage publishes interest rates as decimal values. Source-unit
     # provenance belongs to metadata_json and is not part of the storage schema.
     normalized["rate"] = pd.to_numeric(normalized["value"], errors="raise")
     return normalized.loc[:, ["time_index", "index_identifier", "rate"]].reset_index(drop=True)
+
+
+def _daily_values_dataset(client: Any, *, index_uid: str) -> str | None:
+    """The populated daily dataset of one Index with the latest observation, if any."""
+
+    collection = client.request(
+        "GET",
+        f"/api/v1/index/{index_uid}/datasets/",
+        params={"limit": 500},
+    )
+    candidates = [
+        item
+        for item in _collection_items(collection)
+        if item.get("population_state") == "populated"
+        and str((item.get("dataset") or {}).get("cadence") or "").lower()
+        == REFERENCE_RATE_CADENCE
+        and (item.get("dataset") or {}).get("meta_table_uid")
+    ]
+    if not candidates:
+        return None
+    latest = max(
+        candidates,
+        key=lambda item: (
+            str(item.get("latest_time_index") or ""),
+            int(item.get("row_count") or 0),
+        ),
+    )
+    return str(latest["dataset"]["meta_table_uid"])
+
+
+def _index_values(
+    client: Any,
+    *,
+    index_uid: str,
+    meta_table_uid: str,
+    start_time: dt.datetime,
+    end_time: dt.datetime,
+) -> pd.DataFrame:
+    """Every observation in the window, paging by moving the start past the last row read."""
+
+    rows: list[dict[str, Any]] = []
+    start = start_time
+    for _ in range(MAX_INDEX_VALUES_PAGES):
+        frame = client.request(
+            "GET",
+            f"/api/v1/index/{index_uid}/datasets/{meta_table_uid}/values/",
+            params={
+                "start": _utc(start).isoformat(),
+                "end": _utc(end_time).isoformat(),
+                "order": "asc",
+                "limit": INDEX_VALUES_PAGE_SIZE,
+            },
+        )
+        page = [dict(row) for row in frame.get("rows") or [] if isinstance(row, Mapping)]
+        rows.extend(page)
+        if len(page) < INDEX_VALUES_PAGE_SIZE:
+            break
+        start = pd.Timestamp(page[-1]["time_index"]).to_pydatetime() + dt.timedelta(
+            microseconds=1
+        )
+    return pd.DataFrame(rows)
+
+
+def _collection_items(collection: Any) -> Sequence[Mapping[str, Any]]:
+    if isinstance(collection, Mapping):
+        items = collection.get("items")
+        if isinstance(items, list):
+            return [item for item in items if isinstance(item, Mapping)]
+    return []
+
+
+def _utc(value: dt.datetime) -> dt.datetime:
+    return value.replace(tzinfo=dt.UTC) if value.tzinfo is None else value.astimezone(dt.UTC)
 
 
 def _requested_end(value: dt.date | None) -> dt.datetime:

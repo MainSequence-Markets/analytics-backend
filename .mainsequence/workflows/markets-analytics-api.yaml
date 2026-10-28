@@ -13,7 +13,8 @@ resources:
         # branch; the routes still on the runtime also read tables its deployment migrates.
         - repository: MainSequenceMarkets
           policy: reader
-        # The deployment that owns and migrates the Valmer tables the API reads.
+        # Valmer data is read through the Valmer data API (valmer-connectors ADR 0010),
+        # which the workload User finds with `reader` on this branch.
         - repository: valmer-connectors
           policy: reader
     spec:
@@ -28,4 +29,5 @@ resources:
 # graph because the repository owns no tables: the MainSequenceMarkets and
 # valmer-connectors deployments migrate the tables this API reads. Table access
 # is granted in MetaTables, not here: the API's workload User needs Reader on
-# the namespaces its runtime routes read.
+# the namespaces its runtime routes read, and on no Valmer table except the
+# curve and fixing tables the pricing market-data set bindings name.

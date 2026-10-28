@@ -21,13 +21,18 @@ Security and Index Studio. Weekly fund extraction and update-state APIs belong t
   `markets_client()`. Use set-based row calls (`filter` with `__in` batches, `filter_all`), never
   one call per row, and never import a Markets table class to build a statement: only the
   modules `tests/test_markets_api_boundary.py` lists still read Markets tables, each waiting for a
-  Markets or Valmer capability ([Markets API Boundary](docs/api/analytics_api.md#markets-api-boundary)).
+  Markets capability ([Markets API Boundary](docs/api/analytics_api.md#markets-api-boundary)).
   Routes still on the runtime run their row calls inside `runtime_row_calls()`.
 - Governed reads that remain on the runtime compile through ms-markets with `data_source_uid`
   left as `None`, so the DataSource and SQL dialect come from the MetaTables API runtime. Do not
   configure an explicit DataSource.
-- `valmer-connectors` resolves from its Git tag (`v0.2.3`, `[tool.uv.sources]`). Move the tag
-  only to a Valmer release whose deployment runs in the Environment, then relock.
+- Valmer data comes only from the Valmer data API (valmer-connectors ADR 0010):
+  `src/marketsanalytics/platform/valmer_api.py` finds the FastAPI release `valmer_data_api` of the
+  `valmer-connectors` repository (`reader` on its branch) and returns frames;
+  `VALMER_DATA_API_URL` (and `VALMER_DATA_API_TOKEN`) select another one. Never install or import
+  `valmer_connectors`, or read Valmer's vector or asset details in SQL; the boundary test fails if
+  a module imports it. Valmer's curves, fixings and daily Index values are read through Markets
+  (the pricing market-data set bindings and the Markets API's Index dataset routes).
 - `.mainsequence/workflows/markets-analytics-api.yaml` is the only workflow file; keep every API,
   agent and scheduled Job in it. It uses workflow API 3.0.0 (`kind: fastapi`,
   `source_path: api/app/main.py`). A plain `git push` publishes. Do not rename the file or the
@@ -39,9 +44,10 @@ Security and Index Studio. Weekly fund extraction and update-state APIs belong t
 - The API calls the Markets API and the Environment's hosted MetaTables API, locally too, as
   the process's own identity: deployed, the release's workload User. The `reader` policy on the
   `MainSequenceMarkets` branch is what lets it find the Markets API and write through it (Index
-  Studio). The routes still on the runtime need Reader on the `mainsequence.markets` and
-  `valmer_connectors` namespaces; grants are made in MetaTables, never in the workflow file. That
-  API must run 0.1.57 or later, the client's release. See
+  Studio). The routes still on the runtime need Reader on the `mainsequence.markets` namespace and
+  on the Valmer curve and fixing tables the pricing bindings name, and no grant on any other Valmer
+  table; grants are made in MetaTables, never in the workflow file. That API must run 0.1.57 or
+  later, the client's release. See
   [Deployment](docs/api/analytics_api.md#deployment).
 - The test suite runs offline: it stubs MetaTables execution, the Markets API and caller
   authentication and never calls the platform.

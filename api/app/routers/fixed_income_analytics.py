@@ -1,9 +1,9 @@
 """Workspace routes for Fixed Income Analytics.
 
-Every route reads Valmer tables, which join Markets assets and pricing registries in SQL, so
-these routes still need the attached Markets runtime and keep their pre-ADR 0047 read path:
-their ``msm.api`` row calls run on that runtime (``runtime_row_calls``), not on the Markets
-API. They move once Valmer serves its data through an API.
+Every route reads Valmer data through the Valmer data API (valmer-connectors ADR 0010), and
+its Markets reads (portfolio scopes, reference-rate Indexes) through the Markets API, so most
+routes need no Markets runtime. The CETE and TIIE relative-value routes still rebuild curves
+from the pricing registries on the attached pricing runtime (``runtime_row_calls``).
 """
 
 from __future__ import annotations
@@ -38,7 +38,6 @@ from api.app.contracts.fixed_income_analytics import (
 from api.app.dependencies import (
     MarketsRuntimeFailed,
     MarketsRuntimeStarting,
-    require_core_markets_runtime,
     require_markets_runtime,
 )
 from api.app.services.fixed_income_analytics import bonds, daily_movers
@@ -72,22 +71,16 @@ router = APIRouter(
 RUNTIME_RETRY_AFTER_SECONDS = 30
 
 
-def _on_markets_runtime(*, pricing: bool) -> Callable[[Callable[P, R]], Callable[P, R]]:
-    """Wait for the Markets runtime, then run the route's reads on it."""
+def _on_pricing_runtime(function: Callable[P, R]) -> Callable[P, R]:
+    """Wait for the pricing runtime, then run the route's Markets row calls on it."""
 
-    def decorate(function: Callable[P, R]) -> Callable[P, R]:
-        @functools.wraps(function)
-        def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
-            if pricing:
-                _require_pricing_runtime()
-            else:
-                _require_core_runtime()
-            with runtime_row_calls():
-                return function(*args, **kwargs)
+    @functools.wraps(function)
+    def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
+        _require_pricing_runtime()
+        with runtime_row_calls():
+            return function(*args, **kwargs)
 
-        return wrapper
-
-    return decorate
+    return wrapper
 
 
 @router.get(
@@ -119,8 +112,9 @@ async def fixed_income_analytics_bond_comparison_filters(
     operation_id="fixedIncomeAnalyticsBondComparison",
     summary="Compare a filtered Valmer bond universe",
     description=(
-        "Apply bounded universe filters in SQL, attach the nearest M-bond reference, "
-        "and return synchronized duration scatter, OLS regression, and results frames."
+        "Apply bounded universe filters in the Valmer data API, attach the nearest M-bond "
+        "reference, and return synchronized duration scatter, OLS regression, and results "
+        "frames."
     ),
 )
 async def fixed_income_analytics_bond_comparison(
@@ -163,8 +157,8 @@ async def fixed_income_analytics_bond_filters(
     operation_id="fixedIncomeAnalyticsBondSearch",
     summary="Search Valmer bonds",
     description=(
-        "Join the requested Valmer vector snapshot to static asset details and AssetTable, "
-        "then apply server-side search, sorting, and pagination."
+        "Search the requested Valmer vector snapshot joined to static asset details, with "
+        "server-side search, sorting, and pagination in the Valmer data API."
     ),
 )
 async def fixed_income_analytics_bond_search(
@@ -293,7 +287,6 @@ async def fixed_income_analytics_daily_movers(
     return await run_in_threadpool(_daily_movers, request)
 
 
-@_on_markets_runtime(pricing=False)
 def _daily_movers(request: DailyMoversRequest) -> TabularFrameResponse:
     try:
         return daily_movers.daily_movers_frame(
@@ -305,7 +298,6 @@ def _daily_movers(request: DailyMoversRequest) -> TabularFrameResponse:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
-@_on_markets_runtime(pricing=False)
 def _bond_filters(
     valuation_date: dt.date | None,
     security_type: str | None,
@@ -318,17 +310,14 @@ def _bond_filters(
     )
 
 
-@_on_markets_runtime(pricing=False)
 def _bond_search(request: BondSearchRequest) -> TabularFrameResponse:
     return bonds.bond_search(request)
 
 
-@_on_markets_runtime(pricing=False)
 def _bond_history(request: BondHistoryRequest) -> BondHistoryResponse:
     return bonds.bond_history(request)
 
 
-@_on_markets_runtime(pricing=False)
 def _bond_comparison_filters(
     valuation_date: dt.date | None,
     security_type: str | None,
@@ -339,7 +328,6 @@ def _bond_comparison_filters(
     )
 
 
-@_on_markets_runtime(pricing=False)
 def _bond_comparison(request: BondComparisonRequest) -> BondComparisonResponse:
     try:
         return bond_comparison(request)
@@ -347,7 +335,6 @@ def _bond_comparison(request: BondComparisonRequest) -> BondComparisonResponse:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
-@_on_markets_runtime(pricing=False)
 def _m_bond_spreads(request: MBondSpreadsRequest) -> MBondSpreadsResponse:
     try:
         return m_bond_spreads(request)
@@ -355,7 +342,6 @@ def _m_bond_spreads(request: MBondSpreadsRequest) -> MBondSpreadsResponse:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
-@_on_markets_runtime(pricing=False)
 def _mexico_us_spread(request: MexicoUSSpreadRequest) -> MexicoUSSpreadResponse:
     try:
         return mexico_us_spread(request)
@@ -363,7 +349,7 @@ def _mexico_us_spread(request: MexicoUSSpreadRequest) -> MexicoUSSpreadResponse:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
-@_on_markets_runtime(pricing=True)
+@_on_pricing_runtime
 def _cete_relative_value(
     request: CeteRelativeValueRequest,
 ) -> CeteRelativeValueResponse:
@@ -373,7 +359,7 @@ def _cete_relative_value(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
-@_on_markets_runtime(pricing=True)
+@_on_pricing_runtime
 def _tiie_m_bond_relative_value(
     request: TiieMBondRelativeValueRequest,
 ) -> TiieMBondRelativeValueResponse:
@@ -381,19 +367,6 @@ def _tiie_m_bond_relative_value(
         return tiie_m_bond_relative_value(request)
     except (LookupError, ValueError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-
-
-def _require_core_runtime() -> None:
-    try:
-        require_core_markets_runtime(timeout=0)
-    except MarketsRuntimeStarting as exc:
-        raise HTTPException(
-            status_code=503,
-            detail=str(exc),
-            headers={"Retry-After": str(RUNTIME_RETRY_AFTER_SECONDS)},
-        ) from exc
-    except MarketsRuntimeFailed as exc:
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
 
 
 def _require_pricing_runtime() -> None:

@@ -35,10 +35,6 @@ REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 REMAINING_DIRECT_MARKETS_ACCESS = {
     # Portfolios holding given assets (reverse lookup), with their groups.
     "api/app/services/portfolio_analytics/holdings.py",
-    # Valmer-backed fixed income: Valmer tables joined to AssetTable.
-    "api/app/services/fixed_income_analytics/bond_comparison.py",
-    "api/app/services/fixed_income_analytics/bonds.py",
-    "api/app/services/fixed_income_analytics/daily_movers.py",
     # The discount-curve storage a pricing binding points at (valuation context).
     "src/marketsanalytics/local_ms_markets/curve_data.py",
     # The runtime those routes attach.
@@ -373,6 +369,13 @@ def test_api_backed_services_never_build_a_statement_on_a_markets_table() -> Non
         "api/app/services/index_studio.py",
         "api/app/routers/index_studio.py",
         "api/app/routers/portfolio_analytics.py",
+        "api/app/services/fixed_income_analytics/bond_comparison.py",
+        "api/app/services/fixed_income_analytics/bonds.py",
+        "api/app/services/fixed_income_analytics/cete_relative_value.py",
+        "api/app/services/fixed_income_analytics/daily_movers.py",
+        "api/app/services/fixed_income_analytics/m_bond_spreads.py",
+        "api/app/services/fixed_income_analytics/mexico_us_spread.py",
+        "api/app/services/fixed_income_analytics/tiie_m_bond_relative_value.py",
     ]
     for module in modules:
         tree = ast.parse((REPOSITORY_ROOT / module).read_text(encoding="utf-8"))
@@ -390,3 +393,21 @@ def test_api_backed_services_never_build_a_statement_on_a_markets_table() -> Non
         assert not forbidden, f"{module} imports {sorted(forbidden)}"
         source = (REPOSITORY_ROOT / module).read_text(encoding="utf-8")
         assert "_active_context" not in source, module
+
+
+def test_no_module_imports_valmer_code() -> None:
+    """Valmer data comes from the Valmer data API (valmer-connectors ADR 0010), never its package."""
+
+    importing = sorted(
+        path.relative_to(REPOSITORY_ROOT).as_posix()
+        for root in ("api", "src", "tests", "agent_release")
+        if (REPOSITORY_ROOT / root).exists()
+        for path in (REPOSITORY_ROOT / root).rglob("*.py")
+        if re.search(
+            r"^\s*(from|import)\s+valmer_connectors\b",
+            path.read_text(encoding="utf-8"),
+            re.MULTILINE,
+        )
+    )
+
+    assert importing == []

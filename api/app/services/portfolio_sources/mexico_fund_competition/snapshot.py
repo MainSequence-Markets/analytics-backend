@@ -22,11 +22,6 @@ from typing import Any
 
 import pandas as pd
 from msm.api.http import TabularFrameResponse
-from valmer_connectors.queries import (
-    expand_valmer_asset_detail_alias_frame,
-    read_valmer_asset_detail_maturity_fields,
-    vector_quotes,
-)
 
 from api.app.services.portfolio_sources.mexico_fund_competition import (
     groups,
@@ -39,6 +34,7 @@ from api.app.transport.tabular import (
     number,
     percent,
 )
+from src.marketsanalytics.platform import valmer_api
 from src.marketsanalytics.platform.markets_api import batched, markets_client
 
 MAX_STORAGE_ROWS = 100_000
@@ -275,16 +271,15 @@ def load_maturity_quotes(
 ) -> pd.DataFrame:
     """Load maturity inputs for selected weight assets.
 
-    Contractual maturity is static instrument metadata from
-    ``valmer_connectors__valmerassetdetails`` or current pricing details. The
-    Valmer vector is historical time-series data, so it is read only for
-    observed duration fields.
+    Contractual maturity is static instrument metadata from the Valmer asset details or
+    current pricing details. The Valmer vector is historical time-series data, so it is
+    read only for observed duration fields. Both Valmer reads go through the Valmer data API.
     """
 
     identifiers = _asset_identifiers(weights)
     if not identifiers:
         return pd.DataFrame()
-    vector_frame = vector_quotes.read_valmer_last_observation(
+    vector_frame = _latest_vector_quotes(
         identifiers,
         as_of=as_of,
         columns=[
@@ -299,12 +294,21 @@ def load_maturity_quotes(
     return _merge_maturity_inputs(vector_frame, static_frame)
 
 
+def _latest_vector_quotes(
+    asset_identifiers: Sequence[str],
+    *,
+    as_of: dt.datetime | None,
+    columns: Sequence[str],
+) -> pd.DataFrame:
+    return valmer_api.valmer_data_client().vector_latest(
+        asset_identifiers,
+        as_of=as_of,
+        columns=columns,
+    )
+
+
 def _valmer_asset_detail_maturity_fields(asset_identifiers: Sequence[str]) -> pd.DataFrame:
-    return read_valmer_asset_detail_maturity_fields(asset_identifiers)
-
-
-def _valmer_asset_detail_alias_frame(rows: Sequence[Mapping[str, Any]]) -> pd.DataFrame:
-    return expand_valmer_asset_detail_alias_frame(rows)
+    return valmer_api.valmer_data_client().asset_maturity(asset_identifiers)
 
 
 def _current_pricing_maturity_fields(asset_identifiers: Sequence[str]) -> pd.DataFrame:

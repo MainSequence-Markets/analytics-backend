@@ -1,22 +1,11 @@
-"""Valmer reads and frame composition for the Daily Movers shell."""
+"""Valmer data API reads and frame composition for the Daily Movers shell."""
 
 from __future__ import annotations
 
 import datetime as dt
 
 import pandas as pd
-from msm.api.base import operation_result_rows
 from msm.api.http import TabularFrameResponse
-from msm.repositories.base import compile_markets_statement, execute_markets_operation
-from sqlalchemy import select
-from valmer_connectors.meta_tables.valmer_asset_details import (
-    ValmerAssetDetailsTable,
-    ensure_valmer_asset_detail_runtime,
-)
-from valmer_connectors.queries.vector_quotes import (
-    normalize_valmer_quote_frame,
-    valmer_vector_table_ref,
-)
 
 from api.app.services.portfolio_sources.mexico_fund_competition.asset_universe import (
     PortfolioAssetUniverse,
@@ -28,9 +17,10 @@ from api.app.transport.tabular import (
     number,
 )
 from src.marketsanalytics.fixed_income.daily_movers import build_daily_movers
+from src.marketsanalytics.platform import valmer_api
 
 RECENT_LOOKBACK_DAYS = 45
-STATIC_ROW_LIMIT = 20_000
+DETAIL_COLUMNS = ("security_type", "issuer", "series", "full_name", "coupon_rule", "underlying")
 
 
 def daily_movers_frame(
@@ -123,38 +113,26 @@ def daily_movers_frame(
 
 
 def _read_recent_vector() -> pd.DataFrame:
-    end_date = dt.datetime.now(dt.UTC)
-    start_date = end_date - dt.timedelta(days=RECENT_LOOKBACK_DAYS)
-    frame = valmer_vector_table_ref().get_df_between_dates(
-        start_date=start_date,
-        end_date=end_date,
-        columns=["time_index", "asset_identifier", "yield_rate", "spread"],
-    )
-    return normalize_valmer_quote_frame(frame)
+    """Yield and spread rows of the latest two valuation dates within the lookback."""
+
+    client = valmer_api.valmer_data_client()
+    start_date = dt.datetime.now(dt.UTC) - dt.timedelta(days=RECENT_LOOKBACK_DAYS)
+    recent = [value for value in client.valuation_dates(limit=2) if value >= start_date]
+    frames = [
+        client.vector_snapshot(
+            valuation_date=value.date(),
+            columns=["yield_rate", "spread"],
+        )
+        for value in recent
+    ]
+    frames = [frame for frame in frames if not frame.empty]
+    if not frames:
+        return pd.DataFrame(columns=["time_index", "asset_identifier", "yield_rate", "spread"])
+    return pd.concat(frames, ignore_index=True)
 
 
 def _read_asset_details() -> pd.DataFrame:
-    context = ensure_valmer_asset_detail_runtime()
-    statement = (
-        select(
-            ValmerAssetDetailsTable.valmer_unique_identifier.label("asset_identifier"),
-            ValmerAssetDetailsTable.security_type,
-            ValmerAssetDetailsTable.issuer,
-            ValmerAssetDetailsTable.series,
-            ValmerAssetDetailsTable.full_name,
-            ValmerAssetDetailsTable.coupon_rule,
-            ValmerAssetDetailsTable.underlying,
-        )
-        .order_by(ValmerAssetDetailsTable.valmer_unique_identifier)
-        .limit(STATIC_ROW_LIMIT)
-    )
-    operation = compile_markets_statement(
-        statement,
-        context=context,
-        operation="select",
-    )
-    result = execute_markets_operation(operation, context=context)
-    return pd.DataFrame([dict(row) for row in operation_result_rows(result)])
+    return valmer_api.valmer_data_client().asset_details(columns=list(DETAIL_COLUMNS))
 
 
 __all__ = ["daily_movers_frame"]

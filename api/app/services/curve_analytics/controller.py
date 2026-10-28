@@ -61,10 +61,11 @@ from src.marketsanalytics.local_ms_markets.curve_data import (
     discount_curve_data_interface,
     latest_discount_curve_observations,
 )
-from src.marketsanalytics.local_valmer.curve_runtime import (
-    build_valmer_curve_handle_from_observation,
-    build_valmer_curve_scenario_handle,
+from src.marketsanalytics.local_ms_markets.curve_observations import (
+    build_curve_handle_from_observation,
 )
+from src.marketsanalytics.local_ms_markets.curve_scenarios import build_curve_scenario_handle
+from src.marketsanalytics.local_ms_markets.overnight_indexes import resolve_overnight_index
 from src.marketsanalytics.settings import DEFAULT_CURVE_QUOTE_SIDE
 
 DEFAULT_CURVE_OVERRIDE_KEY = "DEFAULT"
@@ -308,11 +309,12 @@ class _CurveScenarioPricingValuationContext(PricingValuationContext):
 
     def _prepare_curve_handles(self, curve_uids: set[uuid.UUID]) -> None:
         for curve_uid in sorted(curve_uids, key=str):
-            self.curve_handles[curve_uid] = build_valmer_curve_handle_from_observation(
+            self.curve_handles[curve_uid] = build_curve_handle_from_observation(
                 curve=self.curves[curve_uid],
                 building_details=self.curve_building_details[curve_uid],
                 observation=self.curve_observations[curve_uid],
                 effective_curve_date=self.curve_observation_dates[curve_uid],
+                overnight_index_resolver=resolve_overnight_index,
             )
 
     def _prepare_curve_observations(self, curve_uids: set[uuid.UUID]) -> None:
@@ -1665,7 +1667,7 @@ def _scenario_handle_for_resolved(
         raise ValueError(
             f"Resolved curve {resolved.curve_identifier!r} is missing CurveBuildingDetails."
         )
-    return build_valmer_curve_scenario_handle(
+    return build_curve_scenario_handle(
         curve=resolved.curve_row,
         building_details=resolved.curve_building_details,
         observation=resolved.curve_observation,
@@ -1673,6 +1675,7 @@ def _scenario_handle_for_resolved(
         bump_spec=spec,
         effective_curve_date=resolved.effective_curve_date,
         base_handle=resolved.base_handle,
+        overnight_index_resolver=resolve_overnight_index,
     )
 
 
@@ -2288,11 +2291,12 @@ def _refresh_context_with_latest_curve_observations(pricing_context: Any) -> Non
         curve = pricing_context.curves[curve_uid]
         pricing_context.curve_observations[curve_uid] = observation
         pricing_context.curve_observation_dates[curve_uid] = effective_date
-        pricing_context.curve_handles[curve_uid] = build_valmer_curve_handle_from_observation(
+        pricing_context.curve_handles[curve_uid] = build_curve_handle_from_observation(
             curve=curve,
             building_details=pricing_context.get_curve_building_details(curve_uid),
             observation=observation,
             effective_curve_date=effective_date,
+            overnight_index_resolver=resolve_overnight_index,
         )
 
     missing = sorted(set(identifiers_to_uids).difference(observations))

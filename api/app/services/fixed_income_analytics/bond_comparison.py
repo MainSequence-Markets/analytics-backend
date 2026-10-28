@@ -1,4 +1,4 @@
-"""Governed Valmer reads for the Bond Comparison universe shell."""
+"""Valmer data API reads for the Bond Comparison universe shell."""
 
 from __future__ import annotations
 
@@ -8,15 +8,6 @@ from threading import Lock
 from typing import Any
 
 import pandas as pd
-from msm.models.assets import AssetTable
-from sqlalchemy import String, and_, case, cast, desc, func, literal, or_, select, union_all
-from valmer_connectors.data_nodes.valmer_vector_storage import (
-    ValmerVectorPricesStorage,
-)
-from valmer_connectors.meta_tables.valmer_asset_details import (
-    ValmerAssetDetailsTable,
-    ensure_valmer_asset_detail_runtime,
-)
 
 from api.app.contracts.fixed_income_analytics.bond_comparison import (
     BondComparisonFiltersResponse,
@@ -34,6 +25,7 @@ from api.app.transport.tabular import (
     number,
 )
 from src.marketsanalytics.fixed_income.bond_comparison import build_bond_comparison
+from src.marketsanalytics.platform import valmer_api
 
 MAX_COMPARISON_ROWS = 2000
 DEFAULT_MIN_DAYS = 1
@@ -57,8 +49,7 @@ def bond_comparison_filters(
 ) -> BondComparisonFiltersResponse:
     """Return dynamic Valmer dimensions without transferring the catalog."""
 
-    context = ensure_valmer_asset_detail_runtime()
-    selected_time = bonds.resolve_valuation_time(context, valuation_date)
+    selected_time = bonds.resolve_valuation_time(valuation_date)
     normalized_security_type = security_type.strip() if security_type else None
     cache_key = (selected_time.date(), normalized_security_type)
     now = time.monotonic()
@@ -66,49 +57,22 @@ def bond_comparison_filters(
         cached = _FILTER_CACHE.get(cache_key)
         if cached and cached[0] > now:
             return cached[1]
-    details = ValmerAssetDetailsTable.__table__
-    vector = ValmerVectorPricesStorage.__table__
-    joined = bonds.bond_join(selected_time)
-    scoped_filters: list[Any] = [vector.c.asset_identifier.is_not(None)]
-    if normalized_security_type:
-        scoped_filters.append(details.c.security_type == normalized_security_type)
-
-    rating_expression = _rating_expression()
-    reset_expression = _reset_type_expression()
-    option_statements = [
-        _option_statement("security_type", details.c.security_type),
-        _option_statement("issuer", details.c.issuer, from_clause=joined, filters=scoped_filters),
-        _option_statement(
-            "currency",
-            details.c.issue_currency,
-            from_clause=joined,
-            filters=scoped_filters,
-        ),
-        _option_statement("sector", details.c.sector, from_clause=joined, filters=scoped_filters),
-        _option_statement("rating", rating_expression, from_clause=joined, filters=scoped_filters),
-        _option_statement(
-            "reset_type", reset_expression, from_clause=joined, filters=scoped_filters
-        ),
-        select(
-            literal("instrument_count").label("dimension"),
-            cast(func.count(vector.c.asset_identifier), String).label("value"),
-        )
-        .select_from(joined)
-        .where(*scoped_filters),
-    ]
-    option_rows = bonds.execute_rows(context, union_all(*option_statements))
+    options = valmer_api.valmer_data_client().bond_comparison_filters(
+        valuation_date=selected_time.date(),
+        security_type=normalized_security_type,
+    )
     response = BondComparisonFiltersResponse(
-        valuation_dates=[value.date() for value in bonds.valuation_times(context)],
+        valuation_dates=[value.date() for value in bonds.valuation_times()],
         selected_valuation_date=selected_time.date(),
-        security_types=_option_values(option_rows, "security_type"),
-        issuers=_option_values(option_rows, "issuer"),
-        currencies=_option_values(option_rows, "currency"),
-        sectors=_option_values(option_rows, "sector"),
-        ratings=_option_values(option_rows, "rating"),
-        reset_types=_option_values(option_rows, "reset_type"),
+        security_types=list(options.get("security_types") or []),
+        issuers=list(options.get("issuers") or []),
+        currencies=list(options.get("currencies") or []),
+        sectors=list(options.get("sectors") or []),
+        ratings=list(options.get("ratings") or []),
+        reset_types=list(options.get("reset_types") or []),
         min_days=DEFAULT_MIN_DAYS,
         max_days=DEFAULT_MAX_DAYS,
-        instrument_count=_option_integer(option_rows, "instrument_count"),
+        instrument_count=int(options.get("instrument_count") or 0),
     )
     with _FILTER_CACHE_LOCK:
         _FILTER_CACHE[cache_key] = (now + FILTER_CACHE_SECONDS, response)
@@ -119,130 +83,37 @@ def bond_comparison_filters(
 
 
 def bond_comparison(request: BondComparisonRequest) -> BondComparisonResponse:
-    """Return one SQL-filtered Valmer universe and its regression analytics."""
+    """Return one Valmer-filtered universe and its regression analytics."""
 
-    context = ensure_valmer_asset_detail_runtime()
-    selected_time = bonds.resolve_valuation_time(context, request.valuation_date)
-    vector = ValmerVectorPricesStorage.__table__
-    details = ValmerAssetDetailsTable.__table__
-    assets = AssetTable.__table__
-    joined = bonds.bond_join(selected_time)
-    reference = _reference_m_bond_lateral(selected_time)
-    previous_quote = _previous_quote_lateral(selected_time)
-    spread_history = _spread_history_lateral(selected_time)
-    joined_with_analytics = (
-        joined.outerjoin(reference, literal(True))
-        .outerjoin(previous_quote, literal(True))
-        .outerjoin(spread_history, literal(True))
-    )
-    rating_expression = _rating_expression()
-    rate_type_expression = _rate_type_expression()
-    reset_type_expression = _reset_type_expression()
+    selected_time = bonds.resolve_valuation_time(request.valuation_date)
     scope_identifiers, scope_provenance, scope_context = _portfolio_universe_scope(request)
-    filters = _request_filters(
-        request,
-        selected_time=selected_time,
-        rating_expression=rating_expression,
-        rate_type_expression=rate_type_expression,
-        reset_type_expression=reset_type_expression,
+    universe = valmer_api.valmer_data_client().bond_comparison_universe(
+        {
+            "valuation_date": selected_time.date(),
+            "asset_identifiers": (
+                scope_identifiers if request.scope == "portfolio_universe" else None
+            ),
+            "security_types": request.security_types,
+            "issuers": request.issuers,
+            "currencies": request.currencies,
+            "sectors": request.sectors,
+            "ratings": request.ratings,
+            "rate_types": request.rate_types,
+            "reset_types": request.reset_types,
+            "min_days": request.min_days,
+            "max_days": request.max_days,
+            "axis": request.axis,
+            "max_rows": MAX_COMPARISON_ROWS,
+        }
     )
-    if request.scope == "portfolio_universe":
-        filters.append(
-            details.c.valmer_unique_identifier.in_(scope_identifiers)
-            if scope_identifiers
-            else literal(False)
-        )
-    filters.append(vector.c.asset_identifier.is_not(None))
-    metric_expression = vector.c.yield_rate if request.axis == "yield" else vector.c.spread
-    statement = (
-        select(
-            assets.c.uid.label("asset_uid"),
-            details.c.valmer_unique_identifier.label("asset_identifier"),
-            details.c.security_type.label("security_type"),
-            details.c.issuer.label("issuer"),
-            details.c.series.label("series"),
-            details.c.full_name.label("full_name"),
-            details.c.sector.label("sector"),
-            details.c.issued_amount.label("issued_amount"),
-            details.c.issue_date.label("issue_date"),
-            details.c.issue_term.label("issue_term"),
-            details.c.maturity_date.label("maturity_date"),
-            details.c.face_value.label("face_value"),
-            details.c.issue_currency.label("issue_currency"),
-            details.c.underlying.label("underlying"),
-            details.c.placement_yield.label("placement_yield"),
-            details.c.placement_spread.label("placement_spread"),
-            details.c.coupon_frequency.label("coupon_frequency"),
-            details.c.coupon_rate.label("coupon_rate"),
-            details.c.coupon_rule.label("coupon_rule"),
-            details.c.coupons_at_issue.label("coupons_at_issue"),
-            reference.c.reference_m_bond_identifier,
-            reference.c.reference_m_bond_series,
-            reference.c.reference_m_bond_yield,
-            previous_quote.c.previous_valuation_date,
-            previous_quote.c.previous_yield_rate,
-            previous_quote.c.previous_spread,
-            spread_history.c.spread_mean_1y,
-            spread_history.c.spread_std_1y,
-            spread_history.c.spread_observations_1y,
-            vector.c.hr_rating.label("hr_rating"),
-            vector.c.fitch_rating.label("fitch_rating"),
-            vector.c.sp_rating.label("sp_rating"),
-            vector.c.moodys_rating.label("moodys_rating"),
-            vector.c.yield_rate.label("yield_rate"),
-            vector.c.spread.label("spread"),
-            vector.c.bid_yield.label("bid_yield"),
-            vector.c.ask_yield.label("ask_yield"),
-            vector.c.bid_spread.label("bid_spread"),
-            vector.c.ask_spread.label("ask_spread"),
-            vector.c.posted_bid.label("posted_bid"),
-            vector.c.posted_ask.label("posted_ask"),
-            vector.c.clean_price.label("clean_price"),
-            vector.c.dirty_price.label("dirty_price"),
-            vector.c.theoretical_price.label("theoretical_price"),
-            vector.c.accrued_interest.label("accrued_interest"),
-            vector.c.current_coupon.label("current_coupon"),
-            vector.c.amount_outstanding.label("amount_outstanding"),
-            vector.c.days_since_coupon.label("days_since_coupon"),
-            vector.c.coupons_remaining.label("coupons_remaining"),
-            vector.c.daily_change_pct.label("daily_change_pct"),
-            vector.c.weekly_change_pct.label("weekly_change_pct"),
-            vector.c.max_price_12m.label("max_price_12m"),
-            vector.c.min_price_12m.label("min_price_12m"),
-            vector.c.max_price_date.label("max_price_date"),
-            vector.c.min_price_date.label("min_price_date"),
-            vector.c.duration.label("duration"),
-            vector.c.macaulay_duration.label("macaulay_duration"),
-            vector.c.monetary_duration.label("monetary_duration"),
-            vector.c.convexity.label("convexity"),
-            vector.c.sensitivity.label("sensitivity"),
-            vector.c.value_at_risk.label("value_at_risk"),
-            vector.c.standard_deviation.label("standard_deviation"),
-            vector.c.volatility.label("volatility"),
-            vector.c.volatility_secondary.label("volatility_secondary"),
-            vector.c.liquidity.label("liquidity"),
-            vector.c.marketability.label("marketability"),
-            vector.c.market_event.label("market_event"),
-            vector.c.suspension_status.label("suspension_status"),
-            vector.c.adjusted_face_value.label("adjusted_face_value"),
-            vector.c.uh_date.label("uh_date"),
-            vector.c.time_index.label("valuation_date"),
-            func.count().over().label("total_rows"),
-        )
-        .select_from(joined_with_analytics)
-        .where(*filters)
-        .order_by(desc(metric_expression).nullslast(), details.c.valmer_unique_identifier)
-        .limit(MAX_COMPARISON_ROWS + 1)
-    )
-    rows = bonds.execute_rows(context, statement)
-    total_rows = int(rows[0].get("total_rows") or 0) if rows else 0
+    rows = valmer_api.frame_rows(universe)
+    total_rows = bonds.total_rows(universe, rows)
     if total_rows > MAX_COMPARISON_ROWS:
         raise BondComparisonUniverseTooLarge(
             f"The selected filters match {total_rows:,} instruments. Narrow the universe "
             f"to {MAX_COMPARISON_ROWS:,} or fewer before running Bond Comparison."
         )
     for row in rows:
-        row.pop("total_rows", None)
         row.update(scope_provenance.get(str(row.get("asset_identifier")), {}))
 
     analysis = build_bond_comparison(
@@ -418,190 +289,6 @@ def _coverage_status(available: int, total: int) -> str:
     if available < total:
         return "partial"
     return "ready"
-
-
-def _request_filters(
-    request: BondComparisonRequest,
-    *,
-    selected_time: dt.datetime,
-    rating_expression: Any,
-    rate_type_expression: Any,
-    reset_type_expression: Any,
-) -> list[Any]:
-    details = ValmerAssetDetailsTable.__table__
-    filters: list[Any] = [
-        details.c.maturity_date >= selected_time.date() + dt.timedelta(days=request.min_days),
-        details.c.maturity_date <= selected_time.date() + dt.timedelta(days=request.max_days),
-    ]
-    for column, values in (
-        (details.c.security_type, request.security_types),
-        (details.c.issuer, request.issuers),
-        (details.c.issue_currency, request.currencies),
-        (details.c.sector, request.sectors),
-        (rating_expression, request.ratings),
-        (rate_type_expression, request.rate_types),
-        (reset_type_expression, request.reset_types),
-    ):
-        if values:
-            filters.append(column.in_(values))
-    return filters
-
-
-def _reference_m_bond_lateral(selected_time: dt.datetime) -> Any:
-    details = ValmerAssetDetailsTable.__table__
-    vector = ValmerVectorPricesStorage.__table__
-    reference_details = details.alias("reference_details")
-    reference_vector = vector.alias("reference_vector")
-    return (
-        select(
-            reference_details.c.valmer_unique_identifier.label("reference_m_bond_identifier"),
-            reference_details.c.series.label("reference_m_bond_series"),
-            reference_vector.c.yield_rate.label("reference_m_bond_yield"),
-        )
-        .select_from(
-            reference_details.join(
-                reference_vector,
-                and_(
-                    reference_details.c.valmer_unique_identifier
-                    == reference_vector.c.asset_identifier,
-                    reference_vector.c.time_index == selected_time,
-                ),
-            )
-        )
-        .where(
-            reference_details.c.security_type == "M",
-            reference_details.c.issuer == "BONOS",
-            reference_details.c.maturity_date >= selected_time.date(),
-        )
-        .order_by(func.abs(reference_details.c.maturity_date - details.c.maturity_date))
-        .limit(1)
-        .lateral("reference_m_bond")
-    )
-
-
-def _previous_quote_lateral(selected_time: dt.datetime) -> Any:
-    details = ValmerAssetDetailsTable.__table__
-    vector = ValmerVectorPricesStorage.__table__
-    previous_vector = vector.alias("previous_vector")
-    return (
-        select(
-            previous_vector.c.time_index.label("previous_valuation_date"),
-            previous_vector.c.yield_rate.label("previous_yield_rate"),
-            previous_vector.c.spread.label("previous_spread"),
-        )
-        .where(
-            previous_vector.c.asset_identifier == details.c.valmer_unique_identifier,
-            previous_vector.c.time_index < selected_time,
-        )
-        .order_by(previous_vector.c.time_index.desc())
-        .limit(1)
-        .lateral("previous_quote")
-    )
-
-
-def _spread_history_lateral(selected_time: dt.datetime) -> Any:
-    details = ValmerAssetDetailsTable.__table__
-    vector = ValmerVectorPricesStorage.__table__
-    history_vector = vector.alias("spread_history_vector")
-    history_start = selected_time - dt.timedelta(days=365)
-    return (
-        select(
-            func.avg(history_vector.c.spread).label("spread_mean_1y"),
-            func.stddev_pop(history_vector.c.spread).label("spread_std_1y"),
-            func.count(history_vector.c.spread).label("spread_observations_1y"),
-        )
-        .where(
-            history_vector.c.asset_identifier == details.c.valmer_unique_identifier,
-            history_vector.c.time_index >= history_start,
-            history_vector.c.time_index <= selected_time,
-            history_vector.c.spread.is_not(None),
-        )
-        .lateral("spread_history")
-    )
-
-
-def _option_statement(
-    dimension: str,
-    value_expression: Any,
-    *,
-    from_clause: Any | None = None,
-    filters: list[Any] | None = None,
-) -> Any:
-    details = ValmerAssetDetailsTable.__table__
-    statement = select(
-        literal(dimension).label("dimension"),
-        cast(value_expression, String).label("value"),
-    ).select_from(from_clause if from_clause is not None else details)
-    conditions = list(filters or [])
-    conditions.extend([value_expression.is_not(None), cast(value_expression, String) != ""])
-    return statement.where(*conditions).group_by(value_expression)
-
-
-def _option_values(rows: list[dict[str, Any]], dimension: str) -> list[str]:
-    return sorted(
-        {
-            str(row["value"]).strip()
-            for row in rows
-            if row.get("dimension") == dimension
-            and row.get("value") is not None
-            and str(row["value"]).strip()
-        }
-    )
-
-
-def _option_integer(rows: list[dict[str, Any]], dimension: str) -> int:
-    value = next(
-        (row.get("value") for row in rows if row.get("dimension") == dimension),
-        0,
-    )
-    return int(value or 0)
-
-
-def _rating_expression() -> Any:
-    vector = ValmerVectorPricesStorage.__table__
-    return func.coalesce(
-        func.nullif(vector.c.hr_rating, ""),
-        func.nullif(vector.c.fitch_rating, ""),
-        func.nullif(vector.c.sp_rating, ""),
-        func.nullif(vector.c.moodys_rating, ""),
-    )
-
-
-def _rate_type_expression() -> Any:
-    details = ValmerAssetDetailsTable.__table__
-    normalized_coupon_rule = func.upper(func.coalesce(details.c.coupon_rule, ""))
-    normalized_underlying = func.upper(func.coalesce(details.c.underlying, ""))
-    fixed_condition = or_(
-        details.c.security_type.in_(["BI", "M"]),
-        details.c.issuer.in_(["BONOS", "CETES"]),
-        normalized_coupon_rule.like("%TASA FIJA%"),
-    )
-    floating_condition = or_(
-        details.c.issuer.in_(["BONDESD", "BPAG28", "BPAG91", "BPA182"]),
-        func.upper(func.coalesce(details.c.issuer, "")).like("BPAG%"),
-        *[
-            (normalized_coupon_rule + literal(" ") + normalized_underlying).like(f"%{marker}%")
-            for marker in ("CETE", "FONDEO", "IRMXP", "TIIE")
-        ],
-    )
-    return case(
-        (fixed_condition, literal("Fixed")),
-        (floating_condition, literal("Floating")),
-        else_=literal("Fixed"),
-    )
-
-
-def _reset_type_expression() -> Any:
-    details = ValmerAssetDetailsTable.__table__
-    rate_type = _rate_type_expression()
-    return case(
-        (rate_type == "Fixed", literal("Fixed Rate")),
-        else_=func.coalesce(
-            func.nullif(details.c.underlying, ""),
-            func.nullif(details.c.coupon_rule, ""),
-            literal("Unspecified"),
-        ),
-    )
 
 
 def _request_context(request: BondComparisonRequest) -> dict[str, Any]:

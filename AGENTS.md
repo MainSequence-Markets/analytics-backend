@@ -26,7 +26,7 @@ Security and Index Studio. Weekly fund extraction and update-state APIs belong t
 - Governed reads that remain on the runtime compile through ms-markets with `data_source_uid`
   left as `None`, so the DataSource and SQL dialect come from the MetaTables API runtime. Do not
   configure an explicit DataSource.
-- `valmer-connectors` resolves from its Git tag (`v0.2.1`, `[tool.uv.sources]`). Move the tag
+- `valmer-connectors` resolves from its Git tag (`v0.2.3`, `[tool.uv.sources]`). Move the tag
   only to a Valmer release whose deployment runs in the Environment, then relock.
 - `.mainsequence/workflows/markets-analytics-api.yaml` is the only workflow file; keep every API,
   agent and scheduled Job in it. It uses workflow API 3.0.0 (`kind: fastapi`,

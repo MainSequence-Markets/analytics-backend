@@ -16,13 +16,13 @@ uv sync
 
 The project requires the Main Sequence SDK 9.0.29 or later (`mainsequence`), the MetaTables
 client 0.1.57 or later (`mainsequence-metatable`, imported as `metatables`) and exactly
-`ms-markets[portfolios]` 3.0.1, the release the Environment's Markets deployment runs, whose
+`ms-markets[portfolios]` 3.0.2, the release the Environment's Markets deployment runs, whose
 floors those are. ms-markets 3.0 provides `msm.client` and the remote row backend that reach the
 Markets API (ADR 0047), and its `msm.api.http` module provides the `core.tabular_frame@v1`
 response models, which leave unset optional fields out of the response instead of sending
 `null`, which the contract rejects. `valmer-connectors` resolves from its public Git tag
-`v0.2.1`, the release that owns its curves, fixings and daily Index values and requires
-ms-markets 3.0.1. It supports Python 3.13.
+`v0.2.3`, the release that owns its curves, fixings and daily Index values and requires
+ms-markets 3.0.2. It supports Python 3.13.
 
 After a dependency change, refresh `uv.lock`, `.venv` and `requirements.txt` with
 `.venv/bin/mainsequence code-repository sync --path .` and commit them with the change. Since SDK
@@ -81,10 +81,10 @@ manages the release and holds `reader` on those branches.
 Push only after:
 
 - the Environment's MetaTables API runs 0.1.57 or later (see [Run](#run));
-- its Markets deployment runs ms-markets 3.0.1 with its migration applied through revision
+- its Markets deployment runs ms-markets 3.0.2 with its migration applied through revision
   `0022`, so the Markets API serves the remote row routes (including `AssetSnapshots.latest`),
   the portfolio dataset catalog and the multi-portfolio values (with `offset` paging) and
-  weights frames, and its Valmer deployment runs valmer-connectors 0.2.1 with its migration
+  weights frames, and its Valmer deployment runs valmer-connectors 0.2.3 with its migration
   applied through revision `0003`;
 - the release's workload User has Reader on the `mainsequence.markets` and `valmer_connectors`
   MetaTables namespaces, which the routes still on the runtime read (fixed income, curve

@@ -183,7 +183,7 @@ more-itertools==11.1.0
     # via
     #   jaraco-classes
     #   jaraco-functools
-ms-markets==3.0.1
+ms-markets==3.0.2
     # via
     #   marketsanalytics
     #   valmer-connectors
@@ -470,7 +470,7 @@ uvicorn==0.52.4
     #   mcp
     #   ms-markets
     #   streamlit
-valmer-connectors @ git+https://github.com/mainsequence-projects/valmer-connectors.git@ea0d59ec541c01c46aba99c688279f3df970e4bd
+valmer-connectors @ git+https://github.com/mainsequence-projects/valmer-connectors.git@4ab9a23525c45dc81913bb2b482373f2e3c41d67
     # via marketsanalytics
 watchdog==6.0.0 ; sys_platform != 'darwin'
     # via streamlit

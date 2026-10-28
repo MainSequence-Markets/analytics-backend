@@ -8,8 +8,9 @@ with a `source_path`), which keeps the release that the legacy 2.1.0
 `source_path` names the same module that release serves.
 
 The repository owns no MetaTables migration provider. The API reads ms-markets
-and Valmer tables, whose own deployments migrate those schemas, so the workflow
-has no migration Job and no execution graph. If the repository adds managed
+tables and the Valmer curve and fixing tables the pricing bindings name, whose own
+deployments migrate those schemas, and reads all other Valmer data through the
+Valmer data API, so the workflow has no migration Job and no execution graph. If the repository adds managed
 tables, add its own provider and a migration Job to this same file, make the
 API deploy wait on it, and update these tests.
 """

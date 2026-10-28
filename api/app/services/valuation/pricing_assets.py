@@ -9,11 +9,11 @@ from typing import Any
 
 import pandas as pd
 
-from src.marketsanalytics.local_valmer.vector_quotes import (
+from src.marketsanalytics.settings import VALUATION_COLUMN
+from src.marketsanalytics.valuation_quotes import (
     normalize_quote_frame,
     read_latest_valuation_quotes,
 )
-from src.marketsanalytics.settings import VALUATION_COLUMN
 
 AssetResolver = Callable[[Sequence[str]], Mapping[str, Any] | Sequence[Any]]
 InstrumentLoader = Callable[[Sequence[Any]], Mapping[uuid.UUID, Any]]

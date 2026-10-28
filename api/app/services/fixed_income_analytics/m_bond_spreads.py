@@ -1,4 +1,4 @@
-"""Governed Valmer composition for the M-Bond Curve Spreads shell."""
+"""Valmer data API composition for the M-Bond Curve Spreads shell."""
 
 from __future__ import annotations
 
@@ -6,18 +6,11 @@ import datetime as dt
 from collections.abc import Sequence
 
 import pandas as pd
-from sqlalchemy import asc, select
-from valmer_connectors.data_nodes.valmer_vector_storage import ValmerVectorPricesStorage
-from valmer_connectors.meta_tables.valmer_asset_details import (
-    ValmerAssetDetailsTable,
-    ensure_valmer_asset_detail_runtime,
-)
 
 from api.app.contracts.fixed_income_analytics.m_bond_spreads import (
     MBondSpreadsRequest,
     MBondSpreadsResponse,
 )
-from api.app.services.fixed_income_analytics import bonds
 from api.app.transport.tabular import (
     dataframe_to_tabular_frame,
     datetime_visual,
@@ -28,14 +21,24 @@ from src.marketsanalytics.fixed_income.m_bond_spreads import (
     MBondSpreadAnalysis,
     build_m_bond_spreads,
 )
+from src.marketsanalytics.platform import valmer_api
 
 WINDOW_YEARS = {"1y": 1, "3y": 3, "5y": 5}
+M_BOND_HISTORY_COLUMNS = (
+    "asset_uid",
+    "asset_identifier",
+    "series",
+    "name",
+    "maturity_date",
+    "yield_rate",
+    "liquidity",
+    "time_index",
+)
 
 
 def m_bond_spreads(request: MBondSpreadsRequest) -> MBondSpreadsResponse:
     """Read one bounded type-M history and derive its effective benchmark snapshot."""
 
-    context = ensure_valmer_asset_detail_runtime()
     requested_end = _requested_end(request.valuation_date)
     query_start = (
         pd.Timestamp(requested_end)
@@ -44,7 +47,6 @@ def m_bond_spreads(request: MBondSpreadsRequest) -> MBondSpreadsResponse:
     ).to_pydatetime()
     universe_history = pd.DataFrame(
         m_bond_universe_history(
-            context,
             start_time=query_start,
             end_time=requested_end,
         )
@@ -190,47 +192,30 @@ def m_bond_spreads(request: MBondSpreadsRequest) -> MBondSpreadsResponse:
 
 
 def m_bond_universe_history(
-    context: object,
     *,
     start_time: dt.datetime,
     end_time: dt.datetime,
     asset_identifiers: Sequence[str] | None = None,
 ) -> list[dict[str, object]]:
-    details = ValmerAssetDetailsTable.__table__
-    vector = ValmerVectorPricesStorage.__table__
-    filters = [
-        details.c.security_type == "M",
-        vector.c.time_index >= start_time,
-        vector.c.time_index <= end_time,
-        vector.c.yield_rate.is_not(None),
-    ]
-    if asset_identifiers:
-        filters.append(
-            details.c.valmer_unique_identifier.in_(
-                [identifier for identifier in asset_identifiers if identifier]
-            )
-        )
-    statement = (
-        select(
-            details.c.asset_uid.label("asset_uid"),
-            details.c.valmer_unique_identifier.label("asset_identifier"),
-            details.c.series.label("series"),
-            details.c.full_name.label("name"),
-            details.c.maturity_date.label("maturity_date"),
-            vector.c.yield_rate.label("yield_rate"),
-            vector.c.liquidity.label("liquidity"),
-            vector.c.time_index.label("time_index"),
-        )
-        .select_from(
-            details.join(
-                vector,
-                details.c.valmer_unique_identifier == vector.c.asset_identifier,
-            )
-        )
-        .where(*filters)
-        .order_by(asc(vector.c.time_index), asc(details.c.valmer_unique_identifier))
+    """Quoted type-M rows over a time range, by ``time_index`` and identifier."""
+
+    frame = valmer_api.valmer_data_client().bond_history(
+        start_date=start_time,
+        end_date=end_time,
+        security_types=["M"],
+        asset_identifiers=(
+            [identifier for identifier in asset_identifiers if identifier]
+            if asset_identifiers
+            else None
+        ),
+        detail_columns=["series", "full_name", "maturity_date"],
+        vector_columns=["yield_rate", "liquidity"],
+        require_yield=True,
     )
-    return bonds.execute_rows(context, statement)
+    if frame.empty:
+        return []
+    frame = frame.rename(columns={"full_name": "name"})
+    return frame.loc[:, list(M_BOND_HISTORY_COLUMNS)].to_dict(orient="records")
 
 
 def _requested_end(value: dt.date | None) -> dt.datetime:

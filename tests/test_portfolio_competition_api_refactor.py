@@ -13,7 +13,6 @@ import uuid
 import pandas as pd
 import pytest
 from pydantic import PrivateAttr
-from valmer_connectors.queries import vector_quotes  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -57,7 +56,6 @@ from src.marketsanalytics.local_ms_markets import (
     curve_scenarios as local_curve_scenarios,  # noqa: E402
 )
 from src.marketsanalytics.platform import runtime  # noqa: E402
-from src.marketsanalytics.settings import VECTOR_IDENTIFIER  # noqa: E402
 
 
 class ApiLoopInstrument(InstrumentModel):
@@ -909,30 +907,6 @@ def test_correlation_table_returns_long_rows():
         "min_periods",
     }.issubset(table.columns)
     assert len(table) == 4
-
-
-def test_valmer_vector_identifier_uses_registered_connector_namespace():
-    assert VECTOR_IDENTIFIER == "valmer_connectors__vector_de_precios_valmer"
-
-
-def test_valmer_reader_filters_columns_to_registered_storage_schema():
-    selected = vector_quotes.filter_valmer_vector_columns(
-        [
-            "duration",
-            "macaulay_duration",
-            "days_to_maturity",
-            "maturity_days",
-            "maturity_date",
-        ]
-    )
-
-    assert "time_index" in selected
-    assert "asset_identifier" in selected
-    assert "duration" in selected
-    assert "macaulay_duration" in selected
-    assert "days_to_maturity" not in selected
-    assert "maturity_days" not in selected
-    assert "maturity_date" not in selected
 
 
 def test_command_center_contract_operation_ids_match_documented_list():
@@ -2969,35 +2943,19 @@ def test_portfolio_competition_runtime_profile_is_limited_to_analytics():
     ]
 
 
-def test_portfolio_competition_core_runtime_extends_valmer_market_profile():
-    from valmer_connectors.data_nodes.canonical_index_values import (
-        ValmerDailyIndexValuesStorage,
-    )
-
+def test_core_runtime_attaches_no_valmer_table():
     selectors = runtime.markets_analytics_market_model_selectors()
     selector_names = [
         selector if isinstance(selector, str) else selector.__name__ for selector in selectors
     ]
 
     assert selector_names[:4] == ["AssetType", "Asset", "IndexType", "Index"]
-    assert "ValmerAssetDetailsTable" in selector_names
-    assert "ValmerVectorPricesStorage" in selector_names
-    assert ValmerDailyIndexValuesStorage in selectors
+    assert not [name for name in selector_names if "Valmer" in name or "valmer" in name]
     assert "PortfolioTable" in selector_names
     assert "PortfolioWeightsStorage" in selector_names
 
 
-def test_portfolio_competition_core_runtime_passes_only_project_extras_to_valmer(
-    monkeypatch,
-):
-    calls = []
-
-    def fake_valmer_markets_models(*, extra_markets_models):
-        calls.append(extra_markets_models)
-        return ["ValmerModel", *extra_markets_models]
-
-    fake_module = types.SimpleNamespace(_valmer_markets_models=fake_valmer_markets_models)
-    monkeypatch.setitem(sys.modules, "valmer_connectors.instruments.bootstrap", fake_module)
+def test_core_runtime_selectors_are_the_core_tables_and_the_project_models(monkeypatch):
     monkeypatch.setattr(
         runtime,
         "markets_analytics_models",
@@ -3009,11 +2967,9 @@ def test_portfolio_competition_core_runtime_passes_only_project_extras_to_valmer
         "Asset",
         "IndexType",
         "Index",
-        "ValmerModel",
         "PortfolioModelA",
         "PortfolioModelB",
     ]
-    assert calls == [["PortfolioModelA", "PortfolioModelB"]]
 
 
 def test_markets_analytics_runtime_schema_batches_use_canonical_resolvers():
@@ -3033,11 +2989,6 @@ def test_markets_analytics_runtime_schema_batches_use_canonical_resolvers():
         "PortfolioGroupTable",
         "PortfolioGroupMembershipTable",
         "AssetSnapshotsStorage",
-        "ValmerAssetDetailsTable",
-        "ValmerVectorPricesStorage",
-        "IndexValuesStorage_valmer_connectors_1d",
-        "DiscountCurvesStorage_valmer_valmer_connectors",
-        "IndexFixingsStorage_valmer_valmer_connectors",
         "PortfolioWeightsStorage",
     ]
     assert batches["pricing"] == [
@@ -3064,15 +3015,6 @@ def test_runtime_bootstrap_short_circuits_after_first_success(monkeypatch):
             attach_pricing_schemas=lambda **kwargs: calls.append(("pricing", kwargs)) or "pricing"
         ),
     )
-    monkeypatch.setitem(
-        sys.modules,
-        "valmer_connectors.meta_tables.valmer_asset_details",
-        types.SimpleNamespace(
-            ensure_valmer_asset_detail_runtime=lambda **kwargs: (
-                calls.append(("valmer", kwargs)) or "details"
-            )
-        ),
-    )
     monkeypatch.setattr(
         runtime,
         "bootstrap_markets_analytics_core",
@@ -3085,14 +3027,13 @@ def test_runtime_bootstrap_short_circuits_after_first_success(monkeypatch):
     first = runtime.bootstrap(timeout=(1.0, 2.0))
     second = runtime.bootstrap(timeout=(3.0, 4.0))
 
-    assert first == {"pricing_context": "pricing", "valmer_asset_details_context": "details"}
+    assert first == {"pricing_context": "pricing"}
     assert second == first
     # The pricing stage reuses the core stage's engine: msm.start_engine takes one
     # configuration per process.
     assert calls == [
         ("core", {"timeout": (1.0, 2.0)}),
         ("pricing", {"models": ["CurveModel"], "timeout": (1.0, 2.0)}),
-        ("valmer", {"timeout": (1.0, 2.0)}),
     ]
 
 
@@ -3392,8 +3333,8 @@ def test_maturity_inputs_use_registered_pricing_details_before_quote_fields(monk
         lambda assets: ({asset_uid: instrument}, []),
     )
     monkeypatch.setattr(
-        snapshot.vector_quotes,
-        "read_valmer_last_observation",
+        snapshot,
+        "_latest_vector_quotes",
         lambda *_args, **_kwargs: pd.DataFrame({"duration": [1.0]}),
     )
     monkeypatch.setattr(
@@ -3455,8 +3396,8 @@ def test_maturity_inputs_use_valmer_asset_details_when_pricing_details_missing(m
         ),
     )
     monkeypatch.setattr(
-        snapshot.vector_quotes,
-        "read_valmer_last_observation",
+        snapshot,
+        "_latest_vector_quotes",
         lambda *_args, **_kwargs: pd.DataFrame({"duration": [1.0]}),
     )
     monkeypatch.setattr(
@@ -3514,8 +3455,8 @@ def test_maturity_loader_reads_vector_only_for_time_series_fields(monkeypatch):
         )
 
     monkeypatch.setattr(
-        snapshot.vector_quotes,
-        "read_valmer_last_observation",
+        snapshot,
+        "_latest_vector_quotes",
         fake_read_valmer_last_observation,
     )
     monkeypatch.setattr(
@@ -3552,39 +3493,63 @@ def test_maturity_loader_reads_vector_only_for_time_series_fields(monkeypatch):
     assert maturity_inputs.loc[0, "maturity_date"] == dt.date(2034, 11, 23)
 
 
-def test_valmer_asset_detail_loader_matches_valmer_identifier_and_asset_alias(monkeypatch):
-    captured = []
+def test_maturity_reads_come_from_the_valmer_data_api(valmer_data_api):
+    from conftest import tabular_frame
 
-    def fake_maturity_fields(identifiers):
-        captured.append(list(identifiers))
-        return snapshot._valmer_asset_detail_alias_frame(
+    valmer_data_api.on(
+        "POST",
+        "/api/v1/assets/maturity/",
+        tabular_frame(
             [
+                {
+                    "asset_uid": "asset-1",
+                    "asset_table_identifier": "canonical-bono-2034",
+                    "asset_identifier": "canonical-bono-2034",
+                    "valmer_unique_identifier": "M_BONOS_341123",
+                    "maturity_date": "2034-11-23",
+                },
                 {
                     "asset_uid": "asset-1",
                     "asset_table_identifier": "canonical-bono-2034",
                     "asset_identifier": "M_BONOS_341123",
                     "valmer_unique_identifier": "M_BONOS_341123",
-                    "valmer_maturity_date": dt.date(2034, 11, 23),
-                    "maturity_date": dt.date(2034, 11, 23),
+                    "maturity_date": "2034-11-23",
+                },
+            ]
+        ),
+    )
+    valmer_data_api.on(
+        "POST",
+        "/api/v1/vector/latest/",
+        tabular_frame(
+            [
+                {
+                    "time_index": "2026-06-29T23:59:59Z",
+                    "asset_identifier": "M_BONOS_341123",
+                    "duration": 5.1,
                 }
             ]
-        )
+        ),
+    )
+    as_of = dt.datetime(2026, 6, 29, tzinfo=dt.UTC)
 
-    monkeypatch.setattr(
-        snapshot,
-        "read_valmer_asset_detail_maturity_fields",
-        fake_maturity_fields,
+    details = snapshot._valmer_asset_detail_maturity_fields(["M_BONOS_341123"])
+    quotes = snapshot._latest_vector_quotes(
+        ["M_BONOS_341123"],
+        as_of=as_of,
+        columns=["yield_rate", "duration", "macaulay_duration"],
     )
 
-    frame = snapshot._valmer_asset_detail_maturity_fields(["M_BONOS_341123"])
-
-    assert captured == [["M_BONOS_341123"]]
-    assert set(frame["asset_identifier"]) == {
-        "M_BONOS_341123",
-        "canonical-bono-2034",
+    assert valmer_data_api.requests_to("/api/v1/assets/maturity/")[0]["json"] == {
+        "asset_identifiers": ["M_BONOS_341123"]
     }
-    valmer_row = frame.loc[frame["asset_identifier"].eq("M_BONOS_341123")].iloc[0]
-    assert valmer_row["maturity_date"] == dt.date(2034, 11, 23)
+    assert set(details["asset_identifier"]) == {"M_BONOS_341123", "canonical-bono-2034"}
+    assert valmer_data_api.requests_to("/api/v1/vector/latest/")[0]["json"] == {
+        "asset_identifiers": ["M_BONOS_341123"],
+        "as_of": "2026-06-29T00:00:00+00:00",
+        "columns": ["yield_rate", "duration", "macaulay_duration"],
+    }
+    assert quotes.loc[0, "time_index"] == pd.Timestamp("2026-06-29T23:59:59Z")
 
 
 def test_supplemental_curve_resolves_as_display_only_analysis_curve(monkeypatch):

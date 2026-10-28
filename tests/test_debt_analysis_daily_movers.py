@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import sys
 from pathlib import Path
 
 import pandas as pd
+import pytest
+from conftest import tabular_frame
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -80,7 +83,7 @@ def test_daily_movers_uses_yield_for_fixed_and_spread_for_floating() -> None:
     assert result.floating_rate_instruments == 3
 
 
-def test_daily_movers_route_is_typed_and_waits_for_core_runtime(monkeypatch) -> None:
+def test_daily_movers_route_is_typed_and_needs_no_markets_runtime(monkeypatch) -> None:
     calls: list[int] = []
     service_calls: list[dict[str, object]] = []
     frame = dataframe_to_tabular_frame(
@@ -91,7 +94,7 @@ def test_daily_movers_route_is_typed_and_waits_for_core_runtime(monkeypatch) -> 
     )
     monkeypatch.setattr(
         fixed_income_router,
-        "require_core_markets_runtime",
+        "require_markets_runtime",
         lambda **_: calls.append(1),
     )
     monkeypatch.setattr(
@@ -111,7 +114,7 @@ def test_daily_movers_route_is_typed_and_waits_for_core_runtime(monkeypatch) -> 
     assert response.status_code == 200
     assert response.json()["source"]["id"] == "debtAnalysisDailyMovers"
     assert response.json()["rows"][0]["delta_bp"] == 10.0
-    assert calls == [1]
+    assert calls == []
     assert service_calls == [{"top_n": 15, "group_uids": None, "portfolio_uids": None}]
 
 
@@ -139,7 +142,7 @@ def test_daily_movers_route_rejects_unsupported_depth() -> None:
 def test_daily_movers_route_maps_insufficient_history_to_422(monkeypatch) -> None:
     monkeypatch.setattr(
         fixed_income_router,
-        "require_core_markets_runtime",
+        "require_markets_runtime",
         lambda **_: None,
     )
 
@@ -167,6 +170,91 @@ def test_daily_movers_route_maps_insufficient_history_to_422(monkeypatch) -> Non
 def test_main_openapi_includes_daily_movers() -> None:
     operation = app.openapi()["paths"]["/workspace/fixed-income-analytics/daily-movers"]["post"]
     assert operation["operationId"] == "fixedIncomeAnalyticsDailyMovers"
+
+
+def test_daily_movers_reads_the_two_latest_snapshots_and_the_details(valmer_data_api) -> None:
+    today = dt.datetime.now(dt.UTC).date()
+    current, previous = today - dt.timedelta(days=1), today - dt.timedelta(days=2)
+    valmer_data_api.on(
+        "GET",
+        "/api/v1/vector/valuation-dates/",
+        {"valuation_dates": [f"{current}T23:59:59Z", f"{previous}T23:59:59Z"]},
+    )
+    snapshots = {
+        previous.isoformat(): [
+            _wire_quote(f"{previous}T23:59:59Z", "M_BONOS_280302", 7.00, 0.0),
+            _wire_quote(f"{previous}T23:59:59Z", "91_FLOAT_30", 9.20, 1.50),
+        ],
+        current.isoformat(): [
+            _wire_quote(f"{current}T23:59:59Z", "M_BONOS_280302", 7.10, 0.0),
+            _wire_quote(f"{current}T23:59:59Z", "91_FLOAT_30", 9.40, 1.60),
+        ],
+    }
+    valmer_data_api.on(
+        "POST",
+        "/api/v1/vector/snapshot/",
+        lambda call: tabular_frame(snapshots[call["json"]["valuation_date"]]),
+    )
+    valmer_data_api.on(
+        "POST",
+        "/api/v1/assets/details/",
+        tabular_frame(
+            [
+                {**_detail("M_BONOS_280302", "M", "BONOS", "Tasa Fija", "Bonos M"), "asset_uid": "1"},
+                {**_detail("91_FLOAT_30", "91", "ACME", "TIIE28", "TIIE28"), "asset_uid": "2"},
+            ]
+        ),
+    )
+
+    frame = daily_movers.daily_movers_frame(top_n=10)
+
+    assert valmer_data_api.requests_to("/api/v1/vector/valuation-dates/")[0]["params"] == {
+        "limit": 2
+    }
+    assert [call["json"] for call in valmer_data_api.requests_to("/api/v1/vector/snapshot/")] == [
+        {
+            "valuation_date": day.isoformat(),
+            "columns": ["yield_rate", "spread"],
+            "limit": 25000,
+            "offset": 0,
+        }
+        for day in (current, previous)
+    ]
+    (details_call,) = valmer_data_api.requests_to("/api/v1/assets/details/")
+    assert details_call["json"]["columns"] == [
+        "security_type",
+        "issuer",
+        "series",
+        "full_name",
+        "coupon_rule",
+        "underlying",
+    ]
+    rows = {row["asset_identifier"]: row for row in frame.rows}
+    assert rows["M_BONOS_280302"]["delta_bp"] == pytest.approx(10.0)
+    assert rows["91_FLOAT_30"]["metric"] == "Spread"
+
+
+def test_daily_movers_ignore_dates_older_than_the_lookback(monkeypatch, valmer_data_api) -> None:
+    valmer_data_api.on(
+        "GET",
+        "/api/v1/vector/valuation-dates/",
+        {"valuation_dates": ["2020-01-02T23:59:59Z", "2020-01-01T23:59:59Z"]},
+    )
+    valmer_data_api.on("POST", "/api/v1/assets/details/", tabular_frame([]))
+
+    with pytest.raises(DailyMoversDataError):
+        daily_movers.daily_movers_frame(top_n=10)
+
+    assert valmer_data_api.requests_to("/api/v1/vector/snapshot/") == []
+
+
+def _wire_quote(time_index: str, identifier: str, yield_rate: float, spread: float) -> dict:
+    return {
+        "time_index": time_index,
+        "asset_identifier": identifier,
+        "yield_rate": yield_rate,
+        "spread": spread,
+    }
 
 
 def _quote(date: str, identifier: str, yield_rate: float, spread: float) -> dict[str, object]:

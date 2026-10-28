@@ -6,6 +6,7 @@ import datetime as dt
 import importlib
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pandas as pd
 import pytest
@@ -94,7 +95,7 @@ def test_missing_banxico_policy_does_not_block_treasury_spreads() -> None:
     assert set(analysis.statistics["action"]) == {"No signal"}
 
 
-def test_mexico_us_route_is_typed_and_waits_for_core_runtime(monkeypatch) -> None:
+def test_mexico_us_route_is_typed_and_needs_no_markets_runtime(monkeypatch) -> None:
     calls: list[int] = []
     empty = dataframe_to_tabular_frame(
         pd.DataFrame(),
@@ -113,7 +114,7 @@ def test_mexico_us_route_is_typed_and_waits_for_core_runtime(monkeypatch) -> Non
     )
     monkeypatch.setattr(
         fixed_income_router,
-        "require_core_markets_runtime",
+        "require_markets_runtime",
         lambda **_: calls.append(1),
     )
     monkeypatch.setattr(fixed_income_router, "mexico_us_spread", lambda request: response)
@@ -128,7 +129,7 @@ def test_mexico_us_route_is_typed_and_waits_for_core_runtime(monkeypatch) -> Non
 
     assert api_response.status_code == 200
     assert api_response.json()["window"] == "3y"
-    assert calls == [1]
+    assert calls == []
 
 
 def test_mexico_us_openapi_operation_is_registered() -> None:
@@ -136,56 +137,119 @@ def test_mexico_us_openapi_operation_is_registered() -> None:
     assert operation["operationId"] == "fixedIncomeAnalyticsMexicoUSSpread"
 
 
-def test_reference_rate_read_is_bounded_by_dates_identifiers_and_columns(monkeypatch) -> None:
-    calls: list[dict[str, object]] = []
+def test_reference_rates_are_read_through_the_markets_index_dataset_routes(monkeypatch) -> None:
+    from msm.api.indices import Index
 
-    class TableRef:
-        def get_df_between_dates(self, **kwargs):
-            calls.append(kwargs)
-            return pd.DataFrame(
-                [{"value": 0.04}],
-                index=pd.MultiIndex.from_tuples(
-                    [(pd.Timestamp("2026-07-16", tz="UTC"), "US_TREASURY_CMT_2Y")],
-                    names=["time_index", "index_identifier"],
-                ),
-            )
+    requested: list[list[str]] = []
 
-    meta_table = object()
+    def get_many_by_unique_identifier(identifiers):
+        requested.append(list(identifiers))
+        return {"US_TREASURY_CMT_2Y": SimpleNamespace(uid="index-2y")}
+
     monkeypatch.setattr(
-        mexico_us_service.ValmerDailyIndexValuesStorage,
-        "get_meta_table",
-        lambda: meta_table,
+        Index, "get_many_by_unique_identifier", staticmethod(get_many_by_unique_identifier)
     )
-    monkeypatch.setattr(
-        mexico_us_service.TimeIndexTableRef,
-        "from_meta_table",
-        lambda value: TableRef() if value is meta_table else None,
+    monkeypatch.setattr(mexico_us_service, "INDEX_VALUES_PAGE_SIZE", 1)
+    client = _FakeMarketsClient(
+        {
+            "/api/v1/index/index-2y/datasets/": {
+                "items": [
+                    _dataset("stale", latest="2025-01-01T00:00:00Z"),
+                    _dataset("intraday", latest="2026-07-17T00:00:00Z", cadence="1h"),
+                    _dataset("empty", latest=None, population_state="compatible_empty"),
+                    _dataset("current", latest="2026-07-16T00:00:00Z"),
+                ]
+            },
+            "/api/v1/index/index-2y/datasets/current/values/": [
+                _values_frame("2026-07-15T00:00:00Z", 0.041),
+                _values_frame("2026-07-16T00:00:00Z", 0.04),
+                _values_frame(None, None),
+            ],
+        }
     )
+    monkeypatch.setattr(mexico_us_service, "markets_client", lambda: client)
     start = dt.datetime(2026, 7, 1, tzinfo=dt.UTC)
     end = dt.datetime(2026, 7, 17, tzinfo=dt.UTC)
 
-    frame = mexico_us_service._reference_rate_history(
-        start_time=start,
-        end_time=end,
-    )
+    frame = mexico_us_service._reference_rate_history(start_time=start, end_time=end)
 
+    assert requested == [list(mexico_us_service.REFERENCE_RATE_IDENTIFIERS)]
     assert frame.to_dict(orient="records") == [
+        {
+            "time_index": pd.Timestamp("2026-07-15", tz="UTC"),
+            "index_identifier": "US_TREASURY_CMT_2Y",
+            "rate": 0.041,
+        },
         {
             "time_index": pd.Timestamp("2026-07-16", tz="UTC"),
             "index_identifier": "US_TREASURY_CMT_2Y",
             "rate": 0.04,
-        }
+        },
     ]
-    assert calls == [
-        {
-            "start_date": start,
-            "end_date": end,
-            "dimension_filters": {
-                "index_identifier": list(mexico_us_service.REFERENCE_RATE_IDENTIFIERS)
-            },
-            "columns": ["time_index", "index_identifier", "value"],
-        }
+    values_calls = [call for call in client.calls if call[0].endswith("/values/")]
+    assert [params["start"] for _path, params in values_calls] == [
+        "2026-07-01T00:00:00+00:00",
+        "2026-07-15T00:00:00.000001+00:00",
+        "2026-07-16T00:00:00.000001+00:00",
     ]
+    assert all(params["end"] == "2026-07-17T00:00:00+00:00" for _path, params in values_calls)
+    assert all(params["order"] == "asc" for _path, params in values_calls)
+
+
+def test_missing_reference_rate_indexes_give_an_empty_frame(monkeypatch) -> None:
+    from msm.api.indices import Index
+
+    monkeypatch.setattr(
+        Index, "get_many_by_unique_identifier", staticmethod(lambda identifiers: {})
+    )
+    monkeypatch.setattr(mexico_us_service, "markets_client", lambda: _FakeMarketsClient({}))
+
+    frame = mexico_us_service._reference_rate_history(
+        start_time=dt.datetime(2026, 7, 1, tzinfo=dt.UTC),
+        end_time=dt.datetime(2026, 7, 17, tzinfo=dt.UTC),
+    )
+
+    assert frame.empty
+    assert list(frame.columns) == ["time_index", "index_identifier", "rate"]
+
+
+class _FakeMarketsClient:
+    """Answers ``MarketsClient.request`` from fixed payloads; list payloads answer in turn."""
+
+    def __init__(self, answers: dict[str, object]) -> None:
+        self.answers = answers
+        self.calls: list[tuple[str, dict[str, object]]] = []
+
+    def request(self, method, path, *, json=None, params=None):
+        assert method == "GET"
+        self.calls.append((path, dict(params or {})))
+        answer = self.answers[path]
+        return answer.pop(0) if isinstance(answer, list) else answer
+
+
+def _dataset(
+    meta_table_uid: str,
+    *,
+    latest: str | None,
+    cadence: str = "1d",
+    population_state: str = "populated",
+) -> dict[str, object]:
+    return {
+        "dataset": {"meta_table_uid": meta_table_uid, "cadence": cadence},
+        "index_identifier": "US_TREASURY_CMT_2Y",
+        "population_state": population_state,
+        "row_count": 10,
+        "latest_time_index": latest,
+    }
+
+
+def _values_frame(time_index: str | None, value: float | None) -> dict[str, object]:
+    rows = (
+        []
+        if time_index is None
+        else [{"time_index": time_index, "index_identifier": "US_TREASURY_CMT_2Y", "value": value}]
+    )
+    return {"status": "ready", "columns": ["time_index", "index_identifier", "value"], "rows": rows}
 
 
 def _candidates(valuation_date: dt.date) -> pd.DataFrame:

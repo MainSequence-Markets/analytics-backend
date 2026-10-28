@@ -11,6 +11,7 @@ from types import SimpleNamespace
 
 import pandas as pd
 import pytest
+from conftest import tabular_frame
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from msm_pricing.utils import to_ql_date
@@ -36,6 +37,9 @@ cete_rv_service = importlib.import_module(  # noqa: E402
 from src.marketsanalytics.fixed_income.cete_relative_value import (  # noqa: E402
     CeteRelativeValueDataError,
     build_cete_relative_value,
+)
+from src.marketsanalytics.local_ms_markets.overnight_indexes import (  # noqa: E402
+    resolve_overnight_index,
 )
 
 
@@ -195,7 +199,7 @@ def test_fttiie_curve_points_use_forward_discounts_and_cete_simple_yield() -> No
     assert valuation_date + dt.timedelta(days=180) in points.index
 
 
-def test_fttiie_curve_handle_uses_local_valmer_curve_runtime(monkeypatch) -> None:
+def test_fttiie_curve_handle_uses_the_market_convention_overnight_index(monkeypatch) -> None:
     cete_rv_service._clear_curve_handle_cache()
     curve = SimpleNamespace(uid="curve-uid")
     details = SimpleNamespace(curve_uid="curve-uid")
@@ -218,7 +222,7 @@ def test_fttiie_curve_handle_uses_local_valmer_curve_runtime(monkeypatch) -> Non
         captured.update(kwargs)
         return built_handle
 
-    monkeypatch.setattr(cete_rv_service, "build_valmer_curve_handle_from_observation", build)
+    monkeypatch.setattr(cete_rv_service, "build_curve_handle_from_observation", build)
     observation = {"nodes": [{"days_to_maturity": 28, "zero": 0.08}]}
     effective = dt.datetime(2026, 6, 30, tzinfo=dt.UTC)
 
@@ -238,6 +242,7 @@ def test_fttiie_curve_handle_uses_local_valmer_curve_runtime(monkeypatch) -> Non
     assert captured["building_details"] is details
     assert captured["observation"] is observation
     assert captured["effective_curve_date"] == effective
+    assert captured["overnight_index_resolver"] is resolve_overnight_index
     cete_rv_service._clear_curve_handle_cache()
 
 
@@ -247,10 +252,9 @@ def test_latest_default_uses_latest_valmer_snapshot_not_after_curve(monkeypatch)
         dt.datetime(2026, 7, 17, tzinfo=dt.UTC),
         dt.datetime(2026, 6, 30, tzinfo=dt.UTC),
     ]
-    monkeypatch.setattr(cete_rv_service.bonds, "valuation_times", lambda context: available)
+    monkeypatch.setattr(cete_rv_service.bonds, "valuation_times", lambda: available)
 
     selected = cete_rv_service._resolve_valuation_time(
-        object(),
         requested_date=None,
         latest_curve_time=dt.datetime(2026, 7, 17, 16, tzinfo=dt.UTC),
     )
@@ -328,23 +332,45 @@ def test_cete_rv_openapi_operation_is_registered() -> None:
     assert operation["operationId"] == "fixedIncomeAnalyticsCeteRelativeValue"
 
 
-def test_cete_snapshot_query_is_bounded_and_type_bi_only(monkeypatch) -> None:
-    captured: dict[str, object] = {}
+def test_cete_snapshot_is_a_bounded_type_bi_bond_snapshot(valmer_data_api) -> None:
+    valmer_data_api.on(
+        "POST",
+        "/api/v1/bonds/snapshot/",
+        tabular_frame(
+            [
+                {
+                    "asset_uid": "asset-1",
+                    "asset_identifier": "BI_CETES_261015",
+                    "series": "261015",
+                    "full_name": "CETES 261015",
+                    "maturity_date": "2026-10-15",
+                    "yield_rate": 7.1,
+                    "clean_price": 98.4,
+                    "dirty_price": 98.4,
+                    "liquidity": 1.0,
+                    "time_index": "2026-07-17T23:59:59Z",
+                }
+            ]
+        ),
+    )
+    valuation_time = dt.datetime(2026, 7, 17, 23, 59, 59, tzinfo=dt.UTC)
 
-    def capture(context, statement):
-        captured["statement"] = statement
-        return []
+    rows = cete_rv_service._current_cetes(valuation_time=valuation_time)
 
-    monkeypatch.setattr(cete_rv_service.bonds, "execute_rows", capture)
-    valuation_time = dt.datetime(2026, 7, 17, tzinfo=dt.UTC)
-
-    assert cete_rv_service._current_cetes(object(), valuation_time=valuation_time) == []
-
-    statement = captured["statement"]
-    sql = str(statement.compile(compile_kwargs={"literal_binds": True}))
-    assert "security_type = 'BI'" in sql
-    assert "LIMIT 500" in sql
-    assert tuple(statement.selected_columns.keys()) == (
+    (call,) = valmer_data_api.calls
+    assert call["path"] == "/api/v1/bonds/snapshot/"
+    assert call["json"] == {
+        "valuation_date": "2026-07-17",
+        "security_types": ["BI"],
+        "detail_columns": ["series", "full_name", "maturity_date"],
+        "vector_columns": ["yield_rate", "clean_price", "dirty_price", "liquidity"],
+        "require_yield": True,
+        "require_future_maturity": True,
+        "order_by": "maturity",
+        "limit": 500,
+        "offset": 0,
+    }
+    assert tuple(rows[0]) == (
         "asset_identifier",
         "series",
         "name",
@@ -355,6 +381,17 @@ def test_cete_snapshot_query_is_bounded_and_type_bi_only(monkeypatch) -> None:
         "liquidity",
         "valuation_date",
     )
+    assert rows[0]["valuation_date"] == "2026-07-17T23:59:59Z"
+
+
+def test_an_empty_cete_snapshot_has_no_rows(valmer_data_api) -> None:
+    valmer_data_api.on("POST", "/api/v1/bonds/snapshot/", tabular_frame([]))
+
+    rows = cete_rv_service._current_cetes(
+        valuation_time=dt.datetime(2026, 7, 17, tzinfo=dt.UTC)
+    )
+
+    assert rows == []
 
 
 class _FlatDiscountHandle:

@@ -12,9 +12,10 @@ release's workload User, which finds the Markets API through ``reader`` on the
 ``MainSequenceMarkets`` branch. ``MARKETS_API_URL`` (and ``MARKETS_API_TOKEN``) select a
 Markets API for local development.
 
-Routes that still need the local Markets runtime (Valmer-backed fixed income, maturity and
-diagnostics sections, curve scenarios and single security) run their row calls inside
-``runtime_row_calls()``, so they keep their pre-ADR path until Markets offers what they read.
+Routes that still need the local Markets runtime (the CETE and TIIE relative-value screens,
+maturity and diagnostics sections, curve scenarios and single security) run their row calls
+inside ``runtime_row_calls()``, so they keep their pre-ADR path until Markets offers what they
+read. Valmer data comes from the Valmer data API (``valmer_api``), never from this runtime.
 """
 
 from __future__ import annotations

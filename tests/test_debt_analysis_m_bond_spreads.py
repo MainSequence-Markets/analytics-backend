@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pandas as pd
 import pytest
+from conftest import tabular_frame
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -146,7 +147,7 @@ def test_short_history_reports_no_signal() -> None:
     assert set(stats["conviction"]) == {0}
 
 
-def test_m_bond_spreads_route_is_typed_and_waits_for_core_runtime(monkeypatch) -> None:
+def test_m_bond_spreads_route_is_typed_and_needs_no_markets_runtime(monkeypatch) -> None:
     calls: list[int] = []
     empty = dataframe_to_tabular_frame(
         pd.DataFrame(),
@@ -164,7 +165,7 @@ def test_m_bond_spreads_route_is_typed_and_waits_for_core_runtime(monkeypatch) -
     )
     monkeypatch.setattr(
         fixed_income_router,
-        "require_core_markets_runtime",
+        "require_markets_runtime",
         lambda **_: calls.append(1),
     )
     monkeypatch.setattr(fixed_income_router, "m_bond_spreads", lambda request: response)
@@ -179,7 +180,63 @@ def test_m_bond_spreads_route_is_typed_and_waits_for_core_runtime(monkeypatch) -
 
     assert api_response.status_code == 200
     assert api_response.json()["window"] == "3y"
-    assert calls == [1]
+    assert calls == []
+
+
+def test_m_bond_universe_history_is_a_type_m_bond_history(valmer_data_api) -> None:
+    from api.app.services.fixed_income_analytics import m_bond_spreads as m_bond_service
+
+    valmer_data_api.on(
+        "POST",
+        "/api/v1/bonds/history/",
+        tabular_frame(
+            [
+                {
+                    "asset_uid": "asset-1",
+                    "asset_identifier": "M_BONOS_280302",
+                    "series": "280302",
+                    "full_name": "Bono M 280302",
+                    "maturity_date": "2028-03-02",
+                    "yield_rate": 8.1,
+                    "liquidity": 1.0,
+                    "time_index": "2026-07-17T23:59:59Z",
+                }
+            ]
+        ),
+    )
+    start = dt.datetime(2025, 6, 16, tzinfo=dt.UTC)
+    end = dt.datetime(2026, 7, 17, 23, 59, 59, tzinfo=dt.UTC)
+
+    rows = m_bond_service.m_bond_universe_history(
+        start_time=start,
+        end_time=end,
+        asset_identifiers=["M_BONOS_280302", ""],
+    )
+
+    (call,) = valmer_data_api.calls
+    assert call["json"] == {
+        "start_date": "2025-06-16T00:00:00+00:00",
+        "end_date": "2026-07-17T23:59:59+00:00",
+        "security_types": ["M"],
+        "asset_identifiers": ["M_BONOS_280302"],
+        "detail_columns": ["series", "full_name", "maturity_date"],
+        "vector_columns": ["yield_rate", "liquidity"],
+        "require_yield": True,
+        "limit": 25000,
+        "offset": 0,
+    }
+    assert rows == [
+        {
+            "asset_uid": "asset-1",
+            "asset_identifier": "M_BONOS_280302",
+            "series": "280302",
+            "name": "Bono M 280302",
+            "maturity_date": "2028-03-02",
+            "yield_rate": 8.1,
+            "liquidity": 1.0,
+            "time_index": "2026-07-17T23:59:59Z",
+        }
+    ]
 
 
 def test_m_bond_spreads_openapi_operation_is_registered() -> None:

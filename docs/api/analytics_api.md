@@ -29,14 +29,15 @@ src/marketsanalytics/
 ├── curve_analytics/
 ├── fixed_income/
 ├── local_ms_markets/
-├── local_valmer/
 ├── platform/
-└── settings.py
+├── settings.py
+└── valuation_quotes.py
 ```
 
 The API owns its contracts and Command Center response serialization. It imports no package from
-the fund-extraction project. The `local_ms_markets` and `local_valmer` packages are temporary
-upstream-preview boundaries and are not compatibility facades.
+the fund-extraction project, and nothing from Valmer (see [Valmer Data API](#valmer-data-api)).
+The `local_ms_markets` package is a temporary upstream-preview boundary and is not a
+compatibility facade.
 
 ## Markets API Boundary
 
@@ -76,7 +77,8 @@ registries and portfolio time series through the Markets API, not through MetaTa
 | Quality counts, maturity buckets, missing maturity rows; exposure, maturity and diagnostics sections | Pricing runtime, row calls on it |
 | Curve scenarios (run, prepare, line and portfolio impacts, 14 scenario frames) | Pricing runtime, row calls on it |
 | Single Security (2 routes) | Pricing runtime, row calls on it |
-| Fixed Income Analytics (10 routes) | Core or pricing runtime, row calls on it |
+| Fixed Income Analytics: bonds, comparison, M-Bond spreads, Mexico-US spread, daily movers (8 routes) | Valmer data API; Markets API for portfolio scopes and reference-rate Indexes |
+| Fixed Income Analytics: CETE and TIIE relative value (2 routes) | Valmer data API; pricing runtime, row calls on it, for the curve |
 
 ### Runtime
 
@@ -92,13 +94,39 @@ They remain on the runtime because the Markets API has nothing for what they rea
 - portfolios holding given assets, with their groups (reverse lookup, catalog-aware):
   `api/app/services/portfolio_analytics/holdings.py`, which still reads the core
   `PortfolioWeightsStorage` only;
-- a valuation context for curve scenarios and Single Security (curves, building details,
-  bindings, curve observations and fixings read by storage table), and Valmer quotes and asset
-  details, which Valmer serves only as tables: the fixed-income services, the maturity inputs and
+- a valuation context for curve scenarios, Single Security and the CETE and TIIE screens
+  (curves, building details, bindings, curve observations and fixings read by storage table):
   `src/marketsanalytics/local_ms_markets/curve_data.py`.
 
 `tests/test_markets_api_boundary.py` pins the list of modules that still compile SQL on Markets
 tables; a new one fails the suite.
+
+### Valmer Data API
+
+Valmer data comes only from the Valmer data API (valmer-connectors ADR 0010), a FastAPI release
+of the `valmer-connectors` repository. `src/marketsanalytics/platform/valmer_api.py` finds it the
+way `msm.client` finds the Markets API: the FastAPI release `valmer_data_api` of that repository
+in the caller's Environment, which the workload User sees through `reader` on its branch, then
+`ResourceRelease.resolve_runtime_access()` for its URL and a short-lived token.
+`VALMER_DATA_API_URL` (and `VALMER_DATA_API_TOKEN`), `VALMER_DATA_API_RELEASE_UID`,
+`VALMER_DATA_API_RELEASE_NAME` and `VALMER_DATA_API_REPOSITORY_NAME` override the lookup. The
+client reads every page of a paged route and batches identifiers by 500.
+
+- The fixed-income routes read valuation dates, filters, bond search, instrument history, bond
+  snapshots and histories, the comparison universe, vector snapshots and asset details from it;
+  the analytics (regressions, spreads, relative value, movers) stay here.
+- Maturity inputs and valuation quotes read `vector/latest` and `assets/maturity`
+  (`src/marketsanalytics/valuation_quotes.py`); the API falls back to a bounded history read when
+  its latest-observation read fails.
+- Reference rates for the Mexico-US spread are daily Index values, read through the Markets API's
+  Index dataset routes, and curves through the pricing market-data set bindings, so neither names
+  a Valmer table. Curve rebuilding resolves F-TIIE and SOFR from
+  `src/marketsanalytics/local_ms_markets/overnight_indexes.py`, a market convention ms-markets
+  should own.
+
+No module imports `valmer_connectors`; `tests/test_markets_api_boundary.py` fails if one does. The
+suite answers the Valmer data API from the `valmer_data_api` fixture in `tests/conftest.py` and
+never reaches a deployed one.
 
 The Command Center connection contract is available at
 `/.well-known/command-center/connection-contract`.
@@ -208,7 +236,7 @@ person in the browser.
   Environment: `MainSequenceMarkets`, which lets it find and call the Markets API (ms-markets ADR
   0047; the Markets client guide declares the same entry) and whose deployment migrates the
   Markets tables the runtime routes read; `MetaTables`, to discover the MetaTables API those
-  routes read through; and `valmer-connectors`, whose deployment owns the Valmer tables. A push
+  routes read through; and `valmer-connectors`, which lets it find the Valmer data API. A push
   that adds or raises a grant on another repository's branch must resolve to a person who manages
   the release and holds `reader` on that branch: a member whose GitHub account an Organization
   admin linked. Otherwise the release fails with `declared_access_not_granted` and keeps its
@@ -220,16 +248,17 @@ person in the browser.
 - Table access is granted in MetaTables, not in the workflow file, and is now needed only by the
   routes still on the runtime (see [Markets API Boundary](#markets-api-boundary)): the workload
   User needs Reader (`data_viewer`) on `mainsequence.markets` (assets and snapshots, portfolios,
-  groups and weights for the holders lookup, pricing registries, curves and fixings, and the
-  daily Index values that Valmer registers there) and on `valmer_connectors` (Valmer asset
-  details and price vectors). It needs no Writer on any Markets table: Index Studio no longer
-  writes the Index formula tables directly, and it needs no Reader on provider portfolio
-  tables: the Markets API reads catalogued portfolios as the Markets workload.
+  groups and weights for the holders lookup, pricing registries) and on the Valmer curve and
+  fixing tables the pricing market-data set bindings name. It needs no grant on any other Valmer
+  table: the Valmer data API reads the vector and asset details as its own workload, and the
+  Markets API reads the daily Index values. It needs no Writer on any Markets table: Index
+  Studio no longer writes the Index formula tables directly, and it needs no Reader on provider
+  portfolio tables: the Markets API reads catalogued portfolios as the Markets workload.
 - A re-created release has a new workload User, which needs the same grants again.
 
-When Markets serves the reads listed under [Runtime](#runtime) and Valmer serves its data
-through an API, the runtime, the MetaTables grants and the `MetaTables` and `valmer-connectors`
-branch access go away; only `reader` on `MainSequenceMarkets` remains.
+When Markets serves the reads listed under [Runtime](#runtime), the runtime, the MetaTables
+grants and the `MetaTables` branch access go away; `reader` on `MainSequenceMarkets` and on
+`valmer-connectors` (the Valmer data API) remain.
 
 ### Prerequisites
 
@@ -240,15 +269,16 @@ Push only after:
   unknown `/runtime-context/` fields, so the 0.1.20 client's failure against older APIs
   ([MetaTables #33](https://github.com/mainsequence-projects/MetaTables/issues/33)) does not
   apply;
-- the Markets deployment runs ms-markets 3.0.1 with its migration applied through revision
+- the Markets deployment runs ms-markets 3.0.2 with its migration applied through revision
   `0022`: the Markets API then serves the remote row routes (`/api/v1/rows/`, including
   `AssetSnapshots.latest`), the portfolio dataset catalog and the multi-portfolio values (with
   `offset` paging) and weights frames this API calls, and the runtime routes find the `0021`
   and `0022` tables and columns that 3.0 reads. A 3.0 development build of the Markets API
   that predates `AssetSnapshots.latest` and the values `offset` answers the first with 404 and
   ignores the second, which would repeat the first page of a values request above 5,000 rows;
-- the Valmer deployment runs valmer-connectors 0.2.1 with its migration applied through
-  revision `0003`. A table that does not exist yet fails the routes that read it.
+- the Valmer deployment serves the Valmer data API (`valmer-data-api`, valmer-connectors ADR
+  0010) with its migration applied through revision `0003`. Without it the fixed-income routes,
+  the maturity inputs and the valuation quotes fail.
 
 ### No migration Job
 

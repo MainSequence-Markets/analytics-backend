@@ -21,12 +21,6 @@ from msm_pricing.api.market_data_bindings import (
 )
 from msm_pricing.settings import PRICING_CONCEPT_DISCOUNT_CURVES
 from msm_pricing.utils import to_ql_date
-from sqlalchemy import asc, select
-from valmer_connectors.data_nodes.valmer_vector_storage import ValmerVectorPricesStorage
-from valmer_connectors.meta_tables.valmer_asset_details import (
-    ValmerAssetDetailsTable,
-    ensure_valmer_asset_detail_runtime,
-)
 
 from api.app.contracts.fixed_income_analytics.cete_relative_value import (
     CeteRelativeValueRequest,
@@ -48,12 +42,25 @@ from src.marketsanalytics.local_ms_markets.curve_data import (
     discount_curve_data_interface,
     latest_discount_curve_observations,
 )
-from src.marketsanalytics.local_valmer.curve_runtime import (
-    build_valmer_curve_handle_from_observation,
+from src.marketsanalytics.local_ms_markets.curve_observations import (
+    build_curve_handle_from_observation,
 )
+from src.marketsanalytics.local_ms_markets.overnight_indexes import resolve_overnight_index
+from src.marketsanalytics.platform import valmer_api
 
 CETE_SECURITY_TYPE = "BI"
 CETE_QUERY_LIMIT = 500
+CETE_SNAPSHOT_COLUMNS = (
+    "asset_identifier",
+    "series",
+    "name",
+    "maturity_date",
+    "yield_rate",
+    "clean_price",
+    "dirty_price",
+    "liquidity",
+    "valuation_date",
+)
 FTTIIE_CURVE_IDENTIFIER = "VALMER_TIIE_OVERNIGHT"
 ACTUAL_360_BASIS = 360.0
 CURVE_HANDLE_CACHE_SIZE = 8
@@ -106,7 +113,6 @@ def _compute_cete_relative_value(
 ) -> CeteRelativeValueResponse:
     """Execute one uncached, governed CETE/F-TIIE source workflow."""
 
-    context = ensure_valmer_asset_detail_runtime()
     source_binding, interface = _curve_source(request.market_data_set)
     latest_curve = latest_discount_curve_observations(
         interface,
@@ -115,11 +121,10 @@ def _compute_cete_relative_value(
     if latest_curve is None:
         raise LookupError(f"No persisted {FTTIIE_CURVE_IDENTIFIER} observation is available.")
     valuation_time = _resolve_valuation_time(
-        context,
         requested_date=request.valuation_date,
         latest_curve_time=latest_curve[1],
     )
-    cete_rows = pd.DataFrame(_current_cetes(context, valuation_time=valuation_time))
+    cete_rows = pd.DataFrame(_current_cetes(valuation_time=valuation_time))
     observation, curve_effective_time = _curve_observation(
         interface=interface,
         valuation_time=valuation_time,
@@ -165,41 +170,23 @@ def _compute_cete_relative_value(
     )
 
 
-def _current_cetes(
-    context: object,
-    *,
-    valuation_time: dt.datetime,
-) -> list[dict[str, object]]:
-    details = ValmerAssetDetailsTable.__table__
-    vector = ValmerVectorPricesStorage.__table__
-    statement = (
-        select(
-            details.c.valmer_unique_identifier.label("asset_identifier"),
-            details.c.series.label("series"),
-            details.c.full_name.label("name"),
-            details.c.maturity_date.label("maturity_date"),
-            vector.c.yield_rate.label("yield_rate"),
-            vector.c.clean_price.label("clean_price"),
-            vector.c.dirty_price.label("dirty_price"),
-            vector.c.liquidity.label("liquidity"),
-            vector.c.time_index.label("valuation_date"),
-        )
-        .select_from(
-            details.join(
-                vector,
-                details.c.valmer_unique_identifier == vector.c.asset_identifier,
-            )
-        )
-        .where(
-            details.c.security_type == CETE_SECURITY_TYPE,
-            vector.c.time_index == valuation_time,
-            vector.c.yield_rate.is_not(None),
-            details.c.maturity_date > valuation_time.date(),
-        )
-        .order_by(asc(details.c.maturity_date), asc(details.c.valmer_unique_identifier))
-        .limit(CETE_QUERY_LIMIT)
+def _current_cetes(*, valuation_time: dt.datetime) -> list[dict[str, object]]:
+    """Quoted type-BI rows maturing after the valuation date, nearest maturity first."""
+
+    frame = valmer_api.valmer_data_client().bond_snapshot(
+        valuation_date=valuation_time.date(),
+        security_types=[CETE_SECURITY_TYPE],
+        detail_columns=["series", "full_name", "maturity_date"],
+        vector_columns=["yield_rate", "clean_price", "dirty_price", "liquidity"],
+        require_yield=True,
+        require_future_maturity=True,
+        order_by="maturity",
+        limit=CETE_QUERY_LIMIT,
     )
-    return bonds.execute_rows(context, statement)
+    if frame.empty:
+        return []
+    frame = frame.rename(columns={"full_name": "name", "time_index": "valuation_date"})
+    return frame.loc[:, list(CETE_SNAPSHOT_COLUMNS)].to_dict(orient="records")
 
 
 def _curve_source(market_data_set: str) -> tuple[Any, Any]:
@@ -216,16 +203,15 @@ def _curve_source(market_data_set: str) -> tuple[Any, Any]:
 
 
 def _resolve_valuation_time(
-    context: Any,
     *,
     requested_date: dt.date | None,
     latest_curve_time: dt.datetime,
 ) -> dt.datetime:
     if requested_date is not None:
-        return bonds.resolve_valuation_time(context, requested_date)
+        return bonds.resolve_valuation_time(requested_date)
     eligible = [
         value
-        for value in bonds.valuation_times(context)
+        for value in bonds.valuation_times()
         if value.date() <= latest_curve_time.date()
     ]
     if not eligible:
@@ -279,11 +265,12 @@ def _build_fttiie_curve_handle(
         building_details = CurveBuildingDetails.get_by_curve_uid(curve.uid)
         if building_details is None:
             raise LookupError(f"No CurveBuildingDetails row exists for {FTTIIE_CURVE_IDENTIFIER}.")
-        handle = build_valmer_curve_handle_from_observation(
+        handle = build_curve_handle_from_observation(
             curve=curve,
             building_details=building_details,
             observation=observation,
             effective_curve_date=curve_effective_time,
+            overnight_index_resolver=resolve_overnight_index,
         )
         _CURVE_HANDLE_CACHE[cache_key] = handle
         _CURVE_HANDLE_CACHE.move_to_end(cache_key)
@@ -417,7 +404,7 @@ def _source_context(
         "formula": "(cete_yield_decimal - fttiie_fair_yield_decimal) * 10000",
         "fttiie_fair_yield_formula": "(1 / discount_factor - 1) * 360 / remaining_days",
         "spread_engine": "msm_pricing.analytics.spreads.build_spread_series",
-        "curve_builder": "fundcompetition.local_valmer.build_valmer_curve_handle_from_observation",
+        "curve_builder": "local_ms_markets.build_curve_handle_from_observation",
         "curve_runtime_nodes": "persisted_materialized_zero_nodes",
         "curve_handle_cache": "observation_fingerprint_lru",
         "response_cache_seconds": CETE_RESPONSE_CACHE_SECONDS,

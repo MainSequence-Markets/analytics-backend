@@ -1,9 +1,9 @@
 """Workspace routes for Single Security valuation and scenarios.
 
-Valuation builds a pricing context from Markets curves, curve observations, fixings and
-Valmer quotes, which the Markets API cannot serve as one valuation context yet. These routes
-therefore still need the attached Markets runtime and run their row calls on it
-(``runtime_row_calls``), as before ms-markets ADR 0047.
+Valuation builds a pricing context from Markets curves, curve observations and fixings,
+which the Markets API cannot serve as one valuation context yet, and Valmer quotes, which
+come from the Valmer data API. These routes therefore still need the attached Markets runtime
+and run their row calls on it (``runtime_row_calls``), as before ms-markets ADR 0047.
 """
 
 from __future__ import annotations

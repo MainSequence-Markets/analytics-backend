@@ -20,6 +20,9 @@ dependencies = [
   # longer depends on pip.
   "pip>=26.2.2",
   "uvicorn>=0.29,<1",
+  # The platform starts the API with uvicorn's websockets protocol, and uvicorn alone does not
+  # bring the package: without it the API stops at startup.
+  "websockets>=13.0",
 ]
 
 [tool.setuptools.packages.find]

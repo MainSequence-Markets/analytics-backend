@@ -362,3 +362,5 @@ uvicorn==0.52.4
     #   mainsequence-metatable
     #   marketsanalytics
     #   mcp
+websockets==17.4
+    # via marketsanalytics

@@ -98,3 +98,8 @@ the API reads or writes belongs to ms-markets or Valmer, and the ms-markets and 
 migrate those schemas with their own migration Jobs. Never apply their providers from this repository, and never
 migrate a hosted runtime by hand. See
 [Deployment](docs/api/analytics_api.md#deployment).
+
+## License
+
+Markets Analytics is licensed under the PolyForm Shield License 1.0.0. See
+[LICENSE](LICENSE) for the complete terms.

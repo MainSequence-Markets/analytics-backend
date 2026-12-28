@@ -51,10 +51,9 @@ registries and portfolio time series through the Markets API, not through MetaTa
   `PricingMarketDataSet.filter` ...) runs on the Markets API. The API is found on the first row
   call, as the process's own identity (deployed, the release's workload User).
 - Portfolio values and latest weights come from `MarketsClient.portfolio_values` and
-  `portfolio_weights` (`GET /api/v1/portfolio/values/` and `/weights/`), which read each
-  portfolio from the table the Markets portfolio dataset catalog records for it, so portfolios a
-  provider keeps in its own namespace read like Markets-owned ones. A `value_row_limit` above
-  the values frame's 5,000-row page is read in `offset` pages by `MarketsClient` and returned as
+  `portfolio_weights` (`GET /api/v1/portfolio/values/` and `/weights/`), which read every
+  portfolio from Markets' own tables, whichever application publishes it (ms-markets ADR 0060). A
+  `value_row_limit` above the values frame's 5,000-row page is read in `offset` pages by `MarketsClient` and returned as
   one frame. Rows are ordered by (`time_index`, `portfolio_identifier`) and the merged batches
   are cut to the limit in that order, so a request that reaches its limit keeps the earliest
   rows across all portfolios.
@@ -91,9 +90,9 @@ so their read path is the one they had before ADR 0047.
 
 They remain on the runtime because the Markets API has nothing for what they read yet:
 
-- portfolios holding given assets, with their groups (reverse lookup, catalog-aware):
-  `api/app/services/portfolio_analytics/holdings.py`, which still reads the core
-  `PortfolioWeightsStorage` only;
+- portfolios holding given assets, with their groups (reverse lookup):
+  `api/app/services/portfolio_analytics/holdings.py`, which reads `PortfolioWeightsStorage`, where
+  every portfolio's weights are (ms-markets ADR 0060);
 - a valuation context for curve scenarios, Single Security and the CETE and TIIE screens
   (curves, building details, bindings, curve observations and fixings read by storage table):
   `src/marketsanalytics/local_ms_markets/curve_data.py`.
@@ -142,8 +141,8 @@ launcher refuses to start an app without the integration: the new revision fails
 Every route requires an authenticated caller, including `/`, `/health`, `/openapi.json`, `/docs`
 and the Command Center connection contract. The release declares no public ingress, so the
 integration declares an empty `public_ingress`, matching the deployment's
-`FASTAPI_PUBLIC_INGRESS`. Platform readiness uses the launcher's own `/ms-health-deployment`,
-which is answered outside the application.
+`FASTAPI_PUBLIC_INGRESS`. Platform readiness uses `/ms-health-deployment`, which the SDK integration
+answers before the application's own middleware and routes; the application must not declare it.
 
 - Deployed, the integration verifies the platform-signed caller assertion against the trust
   configuration that Django projects into the pod. Identity headers such as `X-User-UID` never
@@ -179,9 +178,9 @@ curl -H "Authorization: Bearer $(.venv/bin/mainsequence auth token)" http://127.
 ```
 
 Locally the process finds the Markets API of the signed-in Environment as the developer, who
-needs to see the `ms-markets-backend` release. `MARKETS_API_URL` (with `MARKETS_API_TOKEN`, or
-the developer's session when unset) points it at another Markets API, for example one run
-locally.
+needs to see the `api` release of `ms-markets-backend`. `MARKETS_API_URL` (with
+`MARKETS_API_TOKEN`, or the developer's session when unset) points it at another Markets API, for
+example one run locally.
 
 ## Verification
 
@@ -233,8 +232,8 @@ declaration sets no `acts_for_requester`), so the Markets API sees the workload 
 person in the browser.
 
 - `access.branches` gives the workload User `policy: reader` on three branches of its
-  Environment: `ms-markets-backend`, which lets it find and call the Markets API (ms-markets ADR
-  0047; the Markets client guide declares the same entry) and whose deployment migrates the
+  Environment: `ms-markets-backend`, which lets it find and call the Markets API (ms-markets ADRs
+  0047 and 0069; the Markets client guide declares the same entry) and whose deployment migrates the
   Markets tables the runtime routes read; `MetaTables`, to discover the MetaTables API those
   routes read through; and `valmer-connectors`, which lets it find the Valmer data API. A push
   that adds or raises a grant on another repository's branch must resolve to a person who manages
@@ -252,8 +251,7 @@ person in the browser.
   fixing tables the pricing market-data set bindings name. It needs no grant on any other Valmer
   table: the Valmer data API reads the vector and asset details as its own workload, and the
   Markets API reads the daily Index values. It needs no Writer on any Markets table: Index
-  Studio no longer writes the Index formula tables directly, and it needs no Reader on provider
-  portfolio tables: the Markets API reads catalogued portfolios as the Markets workload.
+  Studio no longer writes the Index formula tables directly.
 - A re-created release has a new workload User, which needs the same grants again.
 
 When Markets serves the reads listed under [Runtime](#runtime), the runtime, the MetaTables
@@ -264,18 +262,14 @@ grants and the `MetaTables` branch access go away; `reader` on `ms-markets-backe
 
 Push only after:
 
-- the Environment's MetaTables API runs 0.1.57 or later. MetaTables releases its API and clients
-  together, and this API uses the 0.1.57 client that ms-markets 3.0 requires. That client ignores
-  unknown `/runtime-context/` fields, so the 0.1.20 client's failure against older APIs
-  ([MetaTables #33](https://github.com/mainsequence-projects/MetaTables/issues/33)) does not
-  apply;
-- the Markets deployment runs ms-markets 3.0.2 with its migration applied through revision
-  `0022`: the Markets API then serves the remote row routes (`/api/v1/rows/`, including
-  `AssetSnapshots.latest`), the portfolio dataset catalog and the multi-portfolio values (with
-  `offset` paging) and weights frames this API calls, and the runtime routes find the `0021`
-  and `0022` tables and columns that 3.0 reads. A 3.0 development build of the Markets API
-  that predates `AssetSnapshots.latest` and the values `offset` answers the first with 404 and
-  ignores the second, which would repeat the first page of a values request above 5,000 rows;
+- the Environment's MetaTables API runs 0.1.95 or later. MetaTables releases its API and clients
+  together, and this API uses the 0.1.95 client;
+- the Markets API (`ms-markets-backend`) runs the ms-markets release `uv.lock` selects, 6.6.1, with
+  its migration applied through revision `0040`. Its `/health` reports that release as
+  `ms_markets_version`; `version` there is the Markets API's own. The runtime routes read the
+  Markets tables with this release's table classes: ms-markets 5.0.0 dropped columns every earlier
+  release reads, so an older pin fails on the portfolio and pricing-binding tables, and a newer one
+  reads what the Environment has not migrated yet;
 - the Valmer deployment serves the Valmer data API (`valmer-data-api`, valmer-connectors ADR
   0010) with its migration applied through revision `0003`. Without it the fixed-income routes,
   the maturity inputs and the valuation quotes fail.
@@ -284,9 +278,9 @@ Push only after:
 
 The workflow has no migration Job and no `execution` graph because the repository owns no
 migration provider. Every table the API reads or writes belongs to ms-markets
-(`msm_migrations:migration`) or Valmer (`valmer_connectors.migrations:migration`), and only the
-migration Jobs in their own deployment workflows migrate those schemas; this API never creates
-them. Do not apply either provider from this repository, run `metatables migrations upgrade` or
+(`msm_migrations:migration`, applied by `ms-markets-backend`) or Valmer
+(`valmer_connectors.migrations:migration`), and only the migration Jobs in their own deployment
+workflows migrate those schemas; this API never creates them. Do not apply either provider from this repository, run `metatables migrations upgrade` or
 `downgrade` against a hosted runtime, or migrate at application startup. If the repository ever
 adds managed tables, give them a migration provider of its own and add a migration Job to this
 workflow that the API deploy waits on.

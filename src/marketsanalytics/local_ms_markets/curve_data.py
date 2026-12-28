@@ -11,11 +11,7 @@ import pandas as pd
 
 
 def binding_storage_table_uid(binding: Any) -> str:
-    """Return the storage-table uid a pricing market-data binding points at, or ``""``.
-
-    ms-markets 3.0 names the binding field ``storage_table_uid`` (ADR 0048). Its pre-3.0
-    alias is removed in 4.0, so only the 3.0 name is read.
-    """
+    """Return the storage-table uid a pricing market-data binding points at, or ``""``."""
 
     if binding is None:
         return ""

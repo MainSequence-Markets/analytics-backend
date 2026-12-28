@@ -14,19 +14,21 @@ Studio. Weekly fund extraction and update-state APIs are owned by the separate
 uv sync
 ```
 
-The project requires the Main Sequence SDK 9.0.29 or later (`mainsequence`), the MetaTables
-client 0.1.57 or later (`mainsequence-metatable`, imported as `metatables`) and exactly
-`ms-markets[portfolios]` 3.0.2, the release the Environment's Markets deployment runs, whose
-floors those are. ms-markets 3.0 provides `msm.client` and the remote row backend that reach the
-Markets API (ADR 0047), and its `msm.api.http` module provides the `core.tabular_frame@v1`
-response models, which leave unset optional fields out of the response instead of sending
-`null`, which the contract rejects. It installs nothing from Valmer: Valmer data comes from the
-Valmer data API (valmer-connectors ADR 0010). It supports Python 3.13.
+The project requires the Main Sequence SDK 9.0.54 or later (`mainsequence`), the MetaTables
+client 0.1.95 or later (`mainsequence-metatable`, imported as `metatables`) and
+`ms-markets[portfolios]` 6.6.1 or later. `uv.lock` and `requirements.txt` select the ms-markets
+release the Environment's Markets API runs, 6.6.1: the routes still on the runtime read its tables
+with its table classes, so upgrade it only once the Markets API runs the new release. ms-markets
+provides `msm.client` and the remote row backend that reach the Markets API (ADR 0047), and its
+`msm.api.http` module provides the `core.tabular_frame@v1` response models, which leave unset
+optional fields out of the response instead of sending `null`, which the contract rejects. The
+project installs nothing from Valmer: Valmer data comes from the Valmer data API
+(valmer-connectors ADR 0010). It supports Python 3.13.
 
 After a dependency change, refresh `uv.lock`, `.venv` and `requirements.txt` with
-`.venv/bin/mainsequence code-repository sync --path .` and commit them with the change. Since SDK
-9.0.5 the command only runs `uv lock`, `uv sync` and the export in the `requirements.txt` header;
-it does not bump the version, tag, commit or push. Use the project's own CLI: before SDK 9.0.5
+`.venv/bin/mainsequence code-repository sync --path .`, with uv 0.13.4 on the `PATH`, and commit
+them with the change. Since SDK 9.0.5 the command only runs `uv lock`, `uv sync` and the export in
+the `requirements.txt` header; it does not bump the version, tag, commit or push. Use the project's own CLI: before SDK 9.0.5
 the same command also bumped the version, tagged, committed and pushed.
 
 ## Run
@@ -51,14 +53,14 @@ curl -H "Authorization: Bearer $(.venv/bin/mainsequence auth token)" http://127.
 See [Authentication](docs/api/analytics_api.md#authentication).
 
 Locally as when deployed, the API reaches Markets registries and portfolio time series through
-the Markets API of the Main Sequence Environment that the SDK session selects (ms-markets ADR
-0047), and the tables its remaining runtime routes read through that Environment's MetaTables
-API; it never calls `configure_local_client()`. `MARKETS_API_URL` (and `MARKETS_API_TOKEN`)
+the Markets API of the Main Sequence Environment that the SDK session selects, the `api` release
+of the `ms-markets-backend` repository (ms-markets ADRs 0047 and 0069), and the tables its
+remaining runtime routes read through that Environment's MetaTables API; it never calls
+`configure_local_client()`. `MARKETS_API_URL` (and `MARKETS_API_TOKEN`)
 point it at another Markets API. Valmer data comes from the Valmer data API of the same
 Environment, the `valmer_data_api` release of the `valmer-connectors` repository;
 `VALMER_DATA_API_URL` (and `VALMER_DATA_API_TOKEN`) point it at another one. MetaTables releases
-its API and clients together, so that API
-must run 0.1.57 or later, the client's release. Every call runs as the process's own identity,
+its API and clients together, so that API must run 0.1.95 or later, the client's release. Every call runs as the process's own identity,
 not the caller's: locally the signed-in developer, deployed the release's workload User. See
 [Markets API Boundary](docs/api/analytics_api.md#markets-api-boundary) and [Deploy](#deploy).
 
@@ -82,12 +84,10 @@ manages the release and holds `reader` on those branches.
 
 Push only after:
 
-- the Environment's MetaTables API runs 0.1.57 or later (see [Run](#run));
-- its Markets deployment runs ms-markets 3.0.2 with its migration applied through revision
-  `0022`, so the Markets API serves the remote row routes (including `AssetSnapshots.latest`),
-  the portfolio dataset catalog and the multi-portfolio values (with `offset` paging) and
-  weights frames, and its Valmer deployment serves the Valmer data API (`valmer-data-api`,
-  valmer-connectors ADR 0010) with its migration applied through revision `0003`;
+- the Environment's MetaTables API runs 0.1.95 or later (see [Run](#run));
+- its Markets API runs ms-markets 6.6.1 (`ms_markets_version` in its `/health`) with its migration
+  applied through revision `0040`, the head of that release, and its Valmer deployment serves the
+  Valmer data API (`valmer-data-api`, valmer-connectors ADR 0010) with its migration applied through revision `0003`;
 - the release's workload User has Reader on the `mainsequence.markets` MetaTables namespace, which
   the routes still on the runtime read (curve scenarios, Single Security, the CETE and TIIE
   screens, maturity data, holders), and on the Valmer curve and fixing tables the pricing bindings

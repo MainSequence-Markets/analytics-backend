@@ -160,7 +160,7 @@ def test_discovery_selects_the_valmer_connectors_release_of_the_callers_environm
         "b2": SimpleNamespace(uid="b2", organization_environment_uid="prod", code_repository_uid="r2"),
         "b3": SimpleNamespace(uid="b3", organization_environment_uid="env", code_repository_uid="r2"),
     }
-    names = {"r1": "MainSequenceMarkets", "r2": "valmer-connectors"}
+    names = {"r1": "ms-markets-backend", "r2": "valmer-connectors"}
     monkeypatch.setattr(
         client_module.ResourceRelease, "filter_admin", staticmethod(filter_admin), raising=False
     )

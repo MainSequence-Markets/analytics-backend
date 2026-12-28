@@ -1,10 +1,9 @@
 """Selection snapshots produced by the Mexico Fund Competition portfolio source.
 
 Portfolio values and latest weights are read through the Markets API (ms-markets ADR 0047):
-``GET /portfolio/values/`` and ``GET /portfolio/weights/`` read each portfolio from the
-table the Markets portfolio dataset catalog records for it, so portfolios a provider keeps
-in its own namespace read the same as Markets-owned ones. Asset names and tickers come
-from each asset's latest snapshot through ``AssetSnapshots.latest``.
+``GET /portfolio/values/`` and ``GET /portfolio/weights/`` read every portfolio from Markets'
+own tables, whichever application publishes it (ADR 0060). Asset names and tickers come from
+each asset's latest snapshot through ``AssetSnapshots.latest``.
 """
 
 from __future__ import annotations
@@ -676,7 +675,7 @@ def _latest_weights_rows(
 ) -> list[dict[str, Any]]:
     """Each portfolio's latest weights (or its exact ``weights_date`` snapshot).
 
-    ``GET /portfolio/weights/`` reads each portfolio from its catalogued table.
+    ``GET /portfolio/weights/`` answers one snapshot per portfolio in one frame.
     """
 
     client = markets_client()

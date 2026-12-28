@@ -8,9 +8,9 @@ Portfolio time series and the routes that have no row operation (formula lifecyc
 preview) are called with the process's ``MarketsClient`` (``markets_client()``).
 
 The backend is found on the first remote call, as the process's own identity: deployed, the
-release's workload User, which finds the Markets API through ``reader`` on the
-``ms-markets-backend`` branch. ``MARKETS_API_URL`` (and ``MARKETS_API_TOKEN``) select a
-Markets API for local development.
+release's workload User, which finds the Markets API, the ``api`` release of the
+``ms-markets-backend`` repository, through ``reader`` on that repository's branch.
+``MARKETS_API_URL`` (and ``MARKETS_API_TOKEN``) select a Markets API for local development.
 
 Routes that still need the local Markets runtime (the CETE and TIIE relative-value screens,
 maturity and diagnostics sections, curve scenarios and single security) run their row calls

@@ -3693,7 +3693,7 @@ def test_discount_curve_reader_reuses_runtime_attached_storage(monkeypatch):
 
 
 def test_discount_curve_reader_reads_other_storage_by_binding_uid(monkeypatch):
-    """A binding to another curve table reads that table by uid through ms-markets 3.0's hook."""
+    """A binding to another curve table reads that table by uid."""
 
     from metatables import TimeIndexTableRef
     from msm_pricing.data_interface import MSDataInterface

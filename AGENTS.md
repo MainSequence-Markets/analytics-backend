@@ -46,7 +46,7 @@ Security and Index Studio. Weekly fund extraction and update-state APIs belong t
   `ms-markets-backend` branch is what lets it find the Markets API and write through it (Index
   Studio). The routes still on the runtime need Reader on the `mainsequence.markets` namespace and
   on the Valmer curve and fixing tables the pricing bindings name, and no grant on any other Valmer
-  table; grants are made in MetaTables, never in the workflow file. That API must run 0.1.57 or
+  table; grants are made in MetaTables, never in the workflow file. That API must run 0.1.95 or
   later, the client's release. See
   [Deployment](docs/api/analytics_api.md#deployment).
 - The test suite runs offline: it stubs MetaTables execution, the Markets API and caller

@@ -9,10 +9,11 @@ with a `source_path`), which keeps the release that the legacy 2.1.0
 
 The repository owns no MetaTables migration provider. The API reads ms-markets
 tables and the Valmer curve and fixing tables the pricing bindings name, whose own
-deployments migrate those schemas, and reads all other Valmer data through the
-Valmer data API, so the workflow has no migration Job and no execution graph. If the repository adds managed
-tables, add its own provider and a migration Job to this same file, make the
-API deploy wait on it, and update these tests.
+deployments (ms-markets-backend and valmer-connectors) migrate those schemas, and
+reads all other Valmer data through the Valmer data API, so the workflow has no
+migration Job and no execution graph. If the repository adds managed tables, add
+its own provider and a migration Job to this same file, make the API deploy wait
+on it, and update these tests.
 """
 
 from __future__ import annotations
@@ -94,15 +95,11 @@ def test_the_declaration_carries_no_uid_or_legacy_identity_field() -> None:
 def test_the_api_declares_reader_on_the_branches_whose_tables_it_reads() -> None:
     [resource] = _workflow()["resources"]
 
-    # `reader` on ms-markets-backend also lets the workload User find the Markets API, which
-    # serves its Markets registries and portfolio frames (ms-markets ADR 0047). Table access
+    # `reader` on ms-markets-backend lets the workload User find the Markets API, which serves
+    # its Markets registries and portfolio frames (ms-markets ADRs 0047 and 0069). Table access
     # itself is granted in MetaTables: the routes still on the runtime need Reader on the
     # namespaces. No other access is declared.
     assert resource["access"] == {"branches": DECLARED_BRANCH_ACCESS}
-    # The pinned ms-markets needs the name to look the Markets API up in that repository.
-    assert resource["spec"]["env_vars"] == [
-        {"name": "MARKETS_API_REPOSITORY_NAME", "value": "ms-markets-backend"}
-    ]
 
 
 def test_the_api_neither_acts_for_its_requester_nor_serves_mcp() -> None:

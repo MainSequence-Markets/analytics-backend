@@ -11,7 +11,7 @@ resources:
         # Markets registries and portfolio time series are read and written through the
         # Markets API (ms-markets ADR 0047), which the workload User finds with `reader` on this
         # branch; the routes still on the runtime also read tables its deployment migrates.
-        - repository: MainSequenceMarkets
+        - repository: ms-markets-backend
           policy: reader
         # Valmer data is read through the Valmer data API (valmer-connectors ADR 0010),
         # which the workload User finds with `reader` on this branch.
@@ -22,11 +22,16 @@ resources:
       automatic_deployment: true
       cors_allowed_origins:
         - "https://*.site-dev.main-sequence.app"
+      env_vars:
+        # The pinned ms-markets looks the Markets API up in the repository it lived in before
+        # ms-markets 6.6.0. Remove this entry with the move to 6.6.0 or later.
+        - name: MARKETS_API_REPOSITORY_NAME
+          value: ms-markets-backend
 
 # This is the repository's only workflow file. The file path and the key are the
 # release's identity: renaming either deletes the release on the next push and
 # creates one with a new UID and URL. There is no migration Job and no execution
-# graph because the repository owns no tables: the MainSequenceMarkets and
+# graph because the repository owns no tables: the ms-markets-backend and
 # valmer-connectors deployments migrate the tables this API reads. Table access
 # is granted in MetaTables, not here: the API's workload User needs Reader on
 # the namespaces its runtime routes read, and on no Valmer table except the

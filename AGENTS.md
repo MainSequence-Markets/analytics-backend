@@ -43,7 +43,7 @@ Security and Index Studio. Weekly fund extraction and update-state APIs belong t
   migrate a hosted runtime by hand.
 - The API calls the Markets API and the Environment's hosted MetaTables API, locally too, as
   the process's own identity: deployed, the release's workload User. The `reader` policy on the
-  `MainSequenceMarkets` branch is what lets it find the Markets API and write through it (Index
+  `ms-markets-backend` branch is what lets it find the Markets API and write through it (Index
   Studio). The routes still on the runtime need Reader on the `mainsequence.markets` namespace and
   on the Valmer curve and fixing tables the pricing bindings name, and no grant on any other Valmer
   table; grants are made in MetaTables, never in the workflow file. That API must run 0.1.57 or

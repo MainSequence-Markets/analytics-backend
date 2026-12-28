@@ -31,7 +31,7 @@ API_SOURCE_PATH = "api/app/main.py"
 # Workflow API 3.0.0 names a policy; `reader` is the smallest branch policy.
 DECLARED_BRANCH_ACCESS = [
     {"repository": "MetaTables", "policy": "reader"},
-    {"repository": "MainSequenceMarkets", "policy": "reader"},
+    {"repository": "ms-markets-backend", "policy": "reader"},
     {"repository": "valmer-connectors", "policy": "reader"},
 ]
 # Current workflow YAML is UID-free and carries none of these legacy identity fields.
@@ -94,11 +94,15 @@ def test_the_declaration_carries_no_uid_or_legacy_identity_field() -> None:
 def test_the_api_declares_reader_on_the_branches_whose_tables_it_reads() -> None:
     [resource] = _workflow()["resources"]
 
-    # `reader` on MainSequenceMarkets also lets the workload User find the Markets API, which
+    # `reader` on ms-markets-backend also lets the workload User find the Markets API, which
     # serves its Markets registries and portfolio frames (ms-markets ADR 0047). Table access
     # itself is granted in MetaTables: the routes still on the runtime need Reader on the
     # namespaces. No other access is declared.
     assert resource["access"] == {"branches": DECLARED_BRANCH_ACCESS}
+    # The pinned ms-markets needs the name to look the Markets API up in that repository.
+    assert resource["spec"]["env_vars"] == [
+        {"name": "MARKETS_API_REPOSITORY_NAME", "value": "ms-markets-backend"}
+    ]
 
 
 def test_the_api_neither_acts_for_its_requester_nor_serves_mcp() -> None:

@@ -179,7 +179,7 @@ curl -H "Authorization: Bearer $(.venv/bin/mainsequence auth token)" http://127.
 ```
 
 Locally the process finds the Markets API of the signed-in Environment as the developer, who
-needs to see the `MainSequenceMarkets` release. `MARKETS_API_URL` (with `MARKETS_API_TOKEN`, or
+needs to see the `ms-markets-backend` release. `MARKETS_API_URL` (with `MARKETS_API_TOKEN`, or
 the developer's session when unset) points it at another Markets API, for example one run
 locally.
 
@@ -233,7 +233,7 @@ declaration sets no `acts_for_requester`), so the Markets API sees the workload 
 person in the browser.
 
 - `access.branches` gives the workload User `policy: reader` on three branches of its
-  Environment: `MainSequenceMarkets`, which lets it find and call the Markets API (ms-markets ADR
+  Environment: `ms-markets-backend`, which lets it find and call the Markets API (ms-markets ADR
   0047; the Markets client guide declares the same entry) and whose deployment migrates the
   Markets tables the runtime routes read; `MetaTables`, to discover the MetaTables API those
   routes read through; and `valmer-connectors`, which lets it find the Valmer data API. A push
@@ -241,7 +241,7 @@ person in the browser.
   the release and holds `reader` on that branch: a member whose GitHub account an Organization
   admin linked. Otherwise the release fails with `declared_access_not_granted` and keeps its
   previous version and grants.
-- Markets registry writes go through the Markets API, and the `MainSequenceMarkets` grant above
+- Markets registry writes go through the Markets API, and the `ms-markets-backend` grant above
   is all they need. This API writes only from Index Studio: custom index identities through
   `Index.upsert`, formula save through `FormulaIndex.upsert`, and formula activate and retire.
   Every other route only reads.
@@ -257,7 +257,7 @@ person in the browser.
 - A re-created release has a new workload User, which needs the same grants again.
 
 When Markets serves the reads listed under [Runtime](#runtime), the runtime, the MetaTables
-grants and the `MetaTables` branch access go away; `reader` on `MainSequenceMarkets` and on
+grants and the `MetaTables` branch access go away; `reader` on `ms-markets-backend` and on
 `valmer-connectors` (the Valmer data API) remain.
 
 ### Prerequisites

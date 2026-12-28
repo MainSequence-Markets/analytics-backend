@@ -75,8 +75,8 @@ A plain `git push` publishes the repository. `.mainsequence/workflows/markets-an
 is its only workflow file. It declares the only deployed resource, the FastAPI release (workflow
 API 3.0.0, `kind: fastapi`, `source_path: api/app/main.py`), which redeploys on every push to the
 branch, and gives that release's workload User the `reader` policy on the MetaTables,
-MainSequenceMarkets and valmer-connectors branches of its Environment; `reader` on
-MainSequenceMarkets is what lets it find the Markets API and write through it (Index Studio's
+ms-markets-backend and valmer-connectors branches of its Environment; `reader` on
+ms-markets-backend is what lets it find the Markets API and write through it (Index Studio's
 save, activate and retire routes). A push that adds such a grant must come from a person who
 manages the release and holds `reader` on those branches.
 

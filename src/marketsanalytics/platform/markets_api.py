@@ -9,7 +9,7 @@ preview) are called with the process's ``MarketsClient`` (``markets_client()``).
 
 The backend is found on the first remote call, as the process's own identity: deployed, the
 release's workload User, which finds the Markets API through ``reader`` on the
-``MainSequenceMarkets`` branch. ``MARKETS_API_URL`` (and ``MARKETS_API_TOKEN``) select a
+``ms-markets-backend`` branch. ``MARKETS_API_URL`` (and ``MARKETS_API_TOKEN``) select a
 Markets API for local development.
 
 Routes that still need the local Markets runtime (the CETE and TIIE relative-value screens,

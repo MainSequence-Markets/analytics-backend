@@ -1,7 +1,7 @@
 """Workspace routes for Index identity and formula authoring.
 
 Every route reads and writes Markets through the Markets API (ms-markets ADR 0047), so none
-waits for the local Markets runtime. The workflow's grant on the ``MainSequenceMarkets`` branch
+waits for the local Markets runtime. The workflow's grant on the ``ms-markets-backend`` branch
 is what lets this application's workload User reach the Markets API and write through it.
 """
 

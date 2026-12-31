@@ -7,7 +7,7 @@ from typing import Any, Sequence
 
 import pandas as pd
 
-from api.app.services.portfolio_sources.mexico_fund_competition import (
+from api.app.services.portfolio_sources.markets_portfolios import (
     groups,
     snapshot,
 )

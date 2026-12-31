@@ -3,8 +3,8 @@
 ## Repository-Specific Instructions
 
 Markets Analytics is the FastAPI backend for Portfolio Analytics, Fixed Income Analytics, Single
-Security and Index Studio. Weekly fund extraction and update-state APIs belong to the separate
-`mexicofundcompetition` project. Start with [README.md](README.md) and the
+Security and Index Studio. Weekly fund extraction and update-state APIs belong to a separate
+project. Start with [README.md](README.md) and the
 [Analytics API Maintenance Guide](docs/api/analytics_api.md).
 
 - `api/app` holds the routes, contracts, services and transport. Reusable analytics live in

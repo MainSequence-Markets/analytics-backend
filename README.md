@@ -1,8 +1,8 @@
 # Markets Analytics
 
 FastAPI backend for Portfolio Analytics, Fixed Income Analytics, Single Security, and Index
-Studio. Weekly fund extraction and update-state APIs are owned by the separate
-`mexicofundcompetition` project.
+Studio. Weekly fund extraction and update-state APIs are owned by a separate
+project.
 
 ## Documentation
 

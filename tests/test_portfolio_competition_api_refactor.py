@@ -35,7 +35,7 @@ from api.app.services.curve_analytics import (  # noqa: E402
     controller as curve_controller,
 )
 from api.app.services.portfolio_analytics import analytics  # noqa: E402
-from api.app.services.portfolio_sources.mexico_fund_competition import (  # noqa: E402
+from api.app.services.portfolio_sources.markets_portfolios import (  # noqa: E402
     snapshot,  # noqa: E402
 )
 from api.app.services.valuation import analytics_tables  # noqa: E402

@@ -10,7 +10,7 @@ import numpy as np
 import pandas as pd
 from msm.api.http import TabularFrameResponse
 
-from api.app.services.portfolio_sources.mexico_fund_competition import (
+from api.app.services.portfolio_sources.markets_portfolios import (
     snapshot,
 )
 from api.app.services.valuation import analytics_tables

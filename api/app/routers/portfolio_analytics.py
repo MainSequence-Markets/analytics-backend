@@ -50,7 +50,7 @@ from api.app.dependencies import (
 )
 from api.app.services.curve_analytics import controller as curve_controller
 from api.app.services.portfolio_analytics import analytics
-from api.app.services.portfolio_sources.mexico_fund_competition import (
+from api.app.services.portfolio_sources.markets_portfolios import (
     groups,
     snapshot,
 )

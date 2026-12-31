@@ -34,7 +34,7 @@ from msm_pricing.scenarios.valuation import (
 from msm_pricing.valuation import PricingValuationContext
 
 from api.app.contracts import valuation_frames as api_valuation
-from api.app.services.portfolio_sources.mexico_fund_competition import (
+from api.app.services.portfolio_sources.markets_portfolios import (
     snapshot,
 )
 from api.app.services.valuation import (

@@ -1,0 +1,1 @@
+"""Markets portfolio-source adapter."""

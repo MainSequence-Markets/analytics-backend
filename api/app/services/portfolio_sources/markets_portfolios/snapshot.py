@@ -1,4 +1,4 @@
-"""Selection snapshots produced by the Mexico Fund Competition portfolio source.
+"""Selection snapshots produced by the Markets portfolio source.
 
 Portfolio values and latest weights are read through the Markets API (ms-markets ADR 0047):
 ``GET /portfolio/values/`` and ``GET /portfolio/weights/`` read every portfolio from Markets'
@@ -22,7 +22,7 @@ from typing import Any
 import pandas as pd
 from msm.api.http import TabularFrameResponse
 
-from api.app.services.portfolio_sources.mexico_fund_competition import (
+from api.app.services.portfolio_sources.markets_portfolios import (
     groups,
 )
 from api.app.services.valuation import pricing_assets

@@ -25,7 +25,7 @@ from fastapi.testclient import TestClient
 from api.app.routers import portfolio_analytics as portfolio_router
 from api.app.services.curve_analytics import controller as curve_controller
 from api.app.services.portfolio_analytics import analytics
-from api.app.services.portfolio_sources.mexico_fund_competition import groups, snapshot
+from api.app.services.portfolio_sources.markets_portfolios import groups, snapshot
 from src.marketsanalytics.platform import markets_api
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
@@ -361,10 +361,10 @@ def test_api_backed_services_never_build_a_statement_on_a_markets_table() -> Non
     """The moved route families import no Markets table class, repository or runtime context."""
 
     modules = [
-        "api/app/services/portfolio_sources/mexico_fund_competition/groups.py",
-        "api/app/services/portfolio_sources/mexico_fund_competition/snapshot.py",
-        "api/app/services/portfolio_sources/mexico_fund_competition/portfolio_data.py",
-        "api/app/services/portfolio_sources/mexico_fund_competition/asset_universe.py",
+        "api/app/services/portfolio_sources/markets_portfolios/groups.py",
+        "api/app/services/portfolio_sources/markets_portfolios/snapshot.py",
+        "api/app/services/portfolio_sources/markets_portfolios/portfolio_data.py",
+        "api/app/services/portfolio_sources/markets_portfolios/asset_universe.py",
         "api/app/services/portfolio_analytics/analytics.py",
         "api/app/services/index_studio.py",
         "api/app/routers/index_studio.py",

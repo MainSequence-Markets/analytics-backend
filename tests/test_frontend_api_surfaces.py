@@ -30,7 +30,7 @@ from api.app.routers import (
 )
 from api.app.routers import single_security
 from api.app.services.portfolio_analytics import analytics
-from api.app.services.portfolio_sources.mexico_fund_competition import (
+from api.app.services.portfolio_sources.markets_portfolios import (
     groups,
     snapshot,
 )

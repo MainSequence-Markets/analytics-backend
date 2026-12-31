@@ -6,10 +6,10 @@ from types import SimpleNamespace
 import pandas as pd
 import pytest
 
-from api.app.services.portfolio_sources.mexico_fund_competition import (
+from api.app.services.portfolio_sources.markets_portfolios import (
     groups as portfolio_groups,
 )
-from api.app.services.portfolio_sources.mexico_fund_competition.portfolio_data import (
+from api.app.services.portfolio_sources.markets_portfolios.portfolio_data import (
     normalize_tabular_frame_response,
 )
 from api.app.services.valuation import position_sources, pricing_assets

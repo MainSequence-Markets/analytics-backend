@@ -7,7 +7,7 @@ import datetime as dt
 import pandas as pd
 from msm.api.http import TabularFrameResponse
 
-from api.app.services.portfolio_sources.mexico_fund_competition.asset_universe import (
+from api.app.services.portfolio_sources.markets_portfolios.asset_universe import (
     PortfolioAssetUniverse,
     resolve_portfolio_asset_universe,
 )

@@ -25,7 +25,7 @@ from api.app.routers import (  # noqa: E402
 from api.app.services.fixed_income_analytics import (  # noqa: E402
     bond_comparison as bond_comparison_service,
 )
-from api.app.services.portfolio_sources.mexico_fund_competition import (  # noqa: E402
+from api.app.services.portfolio_sources.markets_portfolios import (  # noqa: E402
     asset_universe as asset_universe_service,
 )
 from api.app.transport.tabular import (  # noqa: E402

@@ -1,4 +1,4 @@
-"""Fund-competition curve scenario results and source-node projections."""
+"""Curve scenario results and source-node projections."""
 
 from __future__ import annotations
 

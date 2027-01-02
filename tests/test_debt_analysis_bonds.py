@@ -201,6 +201,22 @@ def test_a_valuation_date_without_a_snapshot_is_a_value_error(valmer_data_api) -
         bonds.bond_filters(valuation_date=dt.date(2026, 7, 1), security_type="M", issuer=None)
 
 
+@pytest.mark.parametrize(
+    "path",
+    ["bonds/filters", "bond-comparison/filters", "bonds/filters?valuation_date=2026-07-01"],
+)
+def test_missing_valmer_prices_answer_422_with_the_reason(path, valmer_data_api) -> None:
+    valmer_data_api.on("GET", "/api/v1/vector/valuation-dates/", {"valuation_dates": []})
+    test_app = FastAPI()
+    test_app.include_router(fixed_income_router.router)
+
+    with TestClient(test_app) as client:
+        response = client.get(f"/workspace/fixed-income-analytics/{path}")
+
+    assert response.status_code == 422
+    assert response.json() == {"detail": "Valmer has published no prices yet."}
+
+
 def test_bond_search_sends_the_search_and_reads_the_total_from_meta(valmer_data_api) -> None:
     _answer_valuation_dates(valmer_data_api)
     valmer_data_api.on(

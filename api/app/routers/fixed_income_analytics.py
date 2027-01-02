@@ -303,35 +303,47 @@ def _bond_filters(
     security_type: str | None,
     issuer: str | None,
 ) -> BondFiltersResponse:
-    return bonds.bond_filters(
-        valuation_date=valuation_date,
-        security_type=security_type,
-        issuer=issuer,
-    )
+    try:
+        return bonds.bond_filters(
+            valuation_date=valuation_date,
+            security_type=security_type,
+            issuer=issuer,
+        )
+    except bonds.ValmerSnapshotNotFound as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 def _bond_search(request: BondSearchRequest) -> TabularFrameResponse:
-    return bonds.bond_search(request)
+    try:
+        return bonds.bond_search(request)
+    except bonds.ValmerSnapshotNotFound as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 def _bond_history(request: BondHistoryRequest) -> BondHistoryResponse:
-    return bonds.bond_history(request)
+    try:
+        return bonds.bond_history(request)
+    except bonds.ValmerSnapshotNotFound as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 def _bond_comparison_filters(
     valuation_date: dt.date | None,
     security_type: str | None,
 ) -> BondComparisonFiltersResponse:
-    return bond_comparison_filters(
-        valuation_date=valuation_date,
-        security_type=security_type,
-    )
+    try:
+        return bond_comparison_filters(
+            valuation_date=valuation_date,
+            security_type=security_type,
+        )
+    except bonds.ValmerSnapshotNotFound as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 def _bond_comparison(request: BondComparisonRequest) -> BondComparisonResponse:
     try:
         return bond_comparison(request)
-    except BondComparisonUniverseTooLarge as exc:
+    except (BondComparisonUniverseTooLarge, bonds.ValmerSnapshotNotFound) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 

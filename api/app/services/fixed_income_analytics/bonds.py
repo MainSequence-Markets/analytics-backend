@@ -40,6 +40,10 @@ _FILTER_OPTION_CACHE: dict[
 ] = {}
 
 
+class ValmerSnapshotNotFound(ValueError):
+    """Valmer has no prices on the requested date, or none at all yet."""
+
+
 def bond_filters(
     *,
     valuation_date: dt.date | None,
@@ -292,12 +296,14 @@ def _valuation_times() -> list[dt.datetime]:
 def _resolve_valuation_time(value: dt.date | None) -> dt.datetime:
     valuation_times = _valuation_times()
     if not valuation_times:
-        raise RuntimeError("No Valmer vector valuation dates are available.")
+        raise ValmerSnapshotNotFound("Valmer has published no prices yet.")
     if value is None:
         return valuation_times[0]
     selected = next((item for item in valuation_times if item.date() == value), None)
     if selected is None:
-        raise ValueError(f"No Valmer vector snapshot is available for {value.isoformat()}.")
+        raise ValmerSnapshotNotFound(
+            f"No Valmer vector snapshot is available for {value.isoformat()}."
+        )
     return selected
 
 
@@ -376,6 +382,7 @@ def normalized_filter(value: str | None) -> str | None:
 
 
 __all__ = [
+    "ValmerSnapshotNotFound",
     "bond_filters",
     "bond_history",
     "bond_search",

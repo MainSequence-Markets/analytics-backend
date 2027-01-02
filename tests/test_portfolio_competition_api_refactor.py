@@ -2949,7 +2949,7 @@ def test_core_runtime_attaches_no_valmer_table():
         selector if isinstance(selector, str) else selector.__name__ for selector in selectors
     ]
 
-    assert selector_names[:4] == ["AssetType", "Asset", "IndexType", "Index"]
+    assert selector_names[:4] == ["AssetTypeTable", "AssetTable", "IndexTypeTable", "IndexTable"]
     assert not [name for name in selector_names if "Valmer" in name or "valmer" in name]
     assert "PortfolioTable" in selector_names
     assert "PortfolioWeightsStorage" in selector_names
@@ -2962,11 +2962,13 @@ def test_core_runtime_selectors_are_the_core_tables_and_the_project_models(monke
         lambda: ["PortfolioModelA", "PortfolioModelB"],
     )
 
+    from msm.models import AssetTable, AssetTypeTable, IndexTable, IndexTypeTable
+
     assert runtime.markets_analytics_market_model_selectors() == [
-        "AssetType",
-        "Asset",
-        "IndexType",
-        "Index",
+        AssetTypeTable,
+        AssetTable,
+        IndexTypeTable,
+        IndexTable,
         "PortfolioModelA",
         "PortfolioModelB",
     ]

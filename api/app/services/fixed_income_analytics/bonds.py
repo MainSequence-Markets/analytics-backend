@@ -9,7 +9,6 @@ from threading import Lock
 from typing import Any
 
 import pandas as pd
-from msm.api.http import TabularFrameResponse
 
 from api.app.contracts.fixed_income_analytics.bonds import (
     BondFiltersResponse,
@@ -18,6 +17,7 @@ from api.app.contracts.fixed_income_analytics.bonds import (
     BondHistoryResponse,
     BondSearchRequest,
 )
+from api.app.contracts.tabular_frame import TabularFrameResponse
 from api.app.transport.tabular import (
     dataframe_to_tabular_frame,
     datetime_visual,

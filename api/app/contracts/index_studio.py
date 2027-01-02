@@ -8,9 +8,10 @@ from typing import Any, Literal
 
 from msm.analytics.indices import IndexFormulaDefinition, IndexFormulaInput
 from msm.api import Index
-from msm.api.http import TabularFrameResponse
 from msm.services.indices import IndexFormulaDetail, IndexFormulaSummary
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from api.app.contracts.tabular_frame import TabularFrameResponse
 
 
 class IndexStudioModel(BaseModel):

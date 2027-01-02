@@ -10,7 +10,8 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 import pandas as pd
-from msm.api.http import (
+
+from api.app.contracts.tabular_frame import (
     TabularFrameFieldResponse,
     TabularFrameMetaResponse,
     TabularFrameResponse,

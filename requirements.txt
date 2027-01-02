@@ -61,7 +61,6 @@ fastapi==0.141.1
     # via
     #   mainsequence-metatable
     #   marketsanalytics
-    #   ms-markets
 googleapis-common-protos==1.75.1
     # via
     #   opentelemetry-exporter-otlp-proto-grpc
@@ -113,12 +112,14 @@ keyring==25.7.0
     #   mainsequence-metatable
 korean-lunar-calendar==0.4.0
     # via exchange-calendars
-mainsequence==9.0.54
+mainsequence==9.0.60
     # via
     #   mainsequence-metatable
     #   marketsanalytics
     #   ms-markets
-mainsequence-metatable==0.1.95
+mainsequence-command-center==0.1.0
+    # via ms-markets
+mainsequence-metatable==0.1.104
     # via
     #   marketsanalytics
     #   ms-markets
@@ -140,7 +141,7 @@ more-itertools==11.1.0
     # via
     #   jaraco-classes
     #   jaraco-functools
-ms-markets==6.6.1
+ms-markets==6.7.1
     # via marketsanalytics
 narwhals==2.25.0
     # via scikit-learn
@@ -231,6 +232,7 @@ pydantic==2.13.4
     # via
     #   fastapi
     #   mainsequence
+    #   mainsequence-command-center
     #   mainsequence-metatable
     #   mcp
     #   mcp-types

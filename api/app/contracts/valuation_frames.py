@@ -10,8 +10,8 @@ from collections.abc import Sequence
 from typing import Any
 
 import pandas as pd
-from msm.api.http import TabularFrameResponse
 
+from api.app.contracts.tabular_frame import TabularFrameResponse
 from api.app.transport.tabular import (
     currency,
     dataframe_to_tabular_frame,

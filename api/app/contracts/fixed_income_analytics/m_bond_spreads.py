@@ -5,8 +5,9 @@ from __future__ import annotations
 import datetime as dt
 from typing import Literal
 
-from msm.api.http import TabularFrameResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from api.app.contracts.tabular_frame import TabularFrameResponse
 
 MBondSpreadWindow = Literal["1y", "3y", "5y"]
 BenchmarkTenor = Literal["2Y", "5Y", "10Y", "30Y"]

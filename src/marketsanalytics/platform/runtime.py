@@ -105,11 +105,13 @@ def markets_analytics_market_model_selectors() -> list[Any]:
     application's own model list.
     """
 
+    from msm.models import AssetTable, AssetTypeTable, IndexTable, IndexTypeTable
+
     return [
-        "AssetType",
-        "Asset",
-        "IndexType",
-        "Index",
+        AssetTypeTable,
+        AssetTable,
+        IndexTypeTable,
+        IndexTable,
         *markets_analytics_models(),
     ]
 

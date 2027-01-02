@@ -1,7 +1,7 @@
 schema=1
 library_name=mainsequence
 namespace=mainsequence
-pinned_version=9.0.54
-skills_path=agent_scaffold/skills
-copied_at_utc=2026-12-28T11:13:47Z
+pinned_version=9.0.60
+skills_path=/Users/jose/mainsequence-dev/main-sequence-workbench/projects/marketsanalytics-65f725f4-6547-47a7-b2d6-2eee6daa897c/.venv/lib/python3.13/site-packages/agent_scaffold/skills
+copied_at_utc=2027-01-02T17:19:31Z
 command=mainsequence code-repository update-agent-skills

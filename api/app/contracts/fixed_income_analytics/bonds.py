@@ -5,8 +5,9 @@ from __future__ import annotations
 import datetime as dt
 from typing import Literal
 
-from msm.api.http import TabularFrameResponse
 from pydantic import BaseModel, ConfigDict, Field
+
+from api.app.contracts.tabular_frame import TabularFrameResponse
 
 BondSortField = Literal[
     "instrument",

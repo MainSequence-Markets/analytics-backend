@@ -20,8 +20,8 @@ from dataclasses import field as dataclass_field
 from typing import Any
 
 import pandas as pd
-from msm.api.http import TabularFrameResponse
 
+from api.app.contracts.tabular_frame import TabularFrameResponse
 from api.app.services.portfolio_sources.markets_portfolios import (
     groups,
 )

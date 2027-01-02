@@ -17,7 +17,6 @@ from dataclasses import field as dataclass_field
 from typing import Any
 
 import pandas as pd
-from msm.api.http import TabularFrameResponse
 from msm_pricing.scenarios.curves import (
     CurveBumpSpec,
     CurveScenario,
@@ -34,6 +33,7 @@ from msm_pricing.scenarios.valuation import (
 from msm_pricing.valuation import PricingValuationContext
 
 from api.app.contracts import valuation_frames as api_valuation
+from api.app.contracts.tabular_frame import TabularFrameResponse
 from api.app.services.portfolio_sources.markets_portfolios import (
     snapshot,
 )

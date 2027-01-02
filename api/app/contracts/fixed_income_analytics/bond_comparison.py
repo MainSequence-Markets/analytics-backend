@@ -5,8 +5,9 @@ from __future__ import annotations
 import datetime as dt
 from typing import Literal, Self
 
-from msm.api.http import TabularFrameResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from api.app.contracts.tabular_frame import TabularFrameResponse
 
 BondComparisonAxis = Literal["yield", "spread"]
 BondComparisonScope = Literal["market", "portfolio_universe"]

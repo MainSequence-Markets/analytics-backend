@@ -43,7 +43,7 @@ compatibility facade.
 
 Markets Analytics is a pure consumer of Markets. Under ms-markets ADR 0047 it reaches Markets
 registries and portfolio time series through the Markets API, not through MetaTables grants on
-`mainsequence.markets`:
+`mainsequence_markets`:
 
 - `create_app()` is the composition root: `use_markets_api()`
   (`src/marketsanalytics/platform/markets_api.py`) selects ms-markets' remote row backend with a
@@ -246,7 +246,7 @@ person in the browser.
   Every other route only reads.
 - Table access is granted in MetaTables, not in the workflow file, and is now needed only by the
   routes still on the runtime (see [Markets API Boundary](#markets-api-boundary)): the workload
-  User needs Reader (`data_viewer`) on `mainsequence.markets` (assets and snapshots, portfolios,
+  User needs Reader (`data_viewer`) on `mainsequence_markets` (assets and snapshots, portfolios,
   groups and weights for the holders lookup, pricing registries) and on the Valmer curve and
   fixing tables the pricing market-data set bindings name. It needs no grant on any other Valmer
   table: the Valmer data API reads the vector and asset details as its own workload, and the
@@ -262,14 +262,14 @@ grants and the `MetaTables` branch access go away; `reader` on `ms-markets-backe
 
 Push only after:
 
-- the Environment's MetaTables API runs 0.1.95 or later. MetaTables releases its API and clients
-  together, and this API uses the 0.1.95 client;
-- the Markets API (`ms-markets-backend`) runs the ms-markets release `uv.lock` selects, 6.6.1, with
-  its migration applied through revision `0040`. Its `/health` reports that release as
+- the Environment's MetaTables API runs 0.1.103 or later. MetaTables releases its API and clients
+  together, and this API uses the 0.1.104 client;
+- the Markets API (`ms-markets-backend`) runs the ms-markets release `uv.lock` selects, 6.7.1, with
+  its migration applied through revision `0001`. Its `/health` reports that release as
   `ms_markets_version`; `version` there is the Markets API's own. The runtime routes read the
-  Markets tables with this release's table classes: ms-markets 5.0.0 dropped columns every earlier
-  release reads, so an older pin fails on the portfolio and pricing-binding tables, and a newer one
-  reads what the Environment has not migrated yet;
+  Markets tables with this release's table classes: ms-markets 6.7 gave every table a new name, so
+  an older lock finds none of them, and a newer one may read what the Environment has not migrated
+  yet;
 - the Valmer deployment serves the Valmer data API (`valmer-data-api`, valmer-connectors ADR
   0010) with its migration applied through revision `0003`. Without it the fixed-income routes,
   the maturity inputs and the valuation quotes fail.

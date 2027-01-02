@@ -20,6 +20,11 @@ For application development and mutation tests, use the
 verify local SQLite before writing, then return to the intended environment after
 verification within the requested scope.
 
+Call the reader or updater directly. Follow [hosted requests](../metatables-hosted-requests/SKILL.md)
+for SDK deadlines and cold starts. Waiting for another producer to finish is
+separate from API readiness. Never poll MetaTables to wake it or restart a
+producer graph on a readiness timeout.
+
 Read [Build an updater](https://mainsequencecorp.github.io/MetaTables/client/build-an-updater/),
 [Time-index tables and updates](https://mainsequencecorp.github.io/MetaTables/concepts/time-index-tables-and-updates/), and the tested
 `metatables/examples/updater.py`. Use [Read existing time-index tables](https://mainsequencecorp.github.io/MetaTables/client/read-existing-time-index-tables/) and
@@ -37,10 +42,10 @@ capabilities in [Supported capabilities](https://mainsequencecorp.github.io/Meta
 Infer dataset meaning, time grain, identity dimensions, output columns, upstream
 choices, first-run/backfill bounds, and whether identity must be preserved from
 the task and existing code. Clarify only unresolved choices that change the
-published contract. Keep storage description, namespace, identifier, cadence,
+published contract. Keep storage description, concept name, namespace, cadence,
 columns, and FK/index metadata on the authoring model, not the updater config.
 Write table and column descriptions by the rules in the
-[table discovery skill](../metatables-table-discovery/SKILL.md); see
+[table skill](../metatables-meta-tables/SKILL.md#build-a-table-every-attribute); see
 `metatables/examples/tables.py`.
 
 Migrate and bind the output class before constructing the producer. Pass explicit
@@ -265,7 +270,7 @@ in storage-grain order and keep payload columns separate.
 
 The time-index mixin creates the unique index for the complete observation grain.
 Do not duplicate it manually. Additional indexes and foreign keys belong in
-SQLAlchemy/Alembic metadata and should use application-prefixed physical names.
+SQLAlchemy/Alembic metadata, and their names should contain the namespace.
 Changing a table contract requires a new migration, not an updater config field.
 
 ## Tail repair
@@ -356,6 +361,7 @@ resubmitting; do not assign a fresh key to bypass uncertainty. Administrator
 reconciliation requires verified physical evidence. This workflow uses the Main
 Sequence API and has no Artifact or temporary-URL dependency.
 
-A 429 `transfer_capacity_exceeded` or 503 `database_connections_busy` means the
-API was at capacity and nothing ran. Retry after `Retry-After`, an upload with the
-same operation UUID; it is not an uncertain outcome.
+For an explicit capacity refusal (`transfer_capacity_exceeded` or
+`database_connections_busy`), respect `Retry-After` and the remaining budget.
+Keep the same upload UUID. A bare HTTP 503 or `TransferOutcomeUnknown` gives
+no guarantee that the chunk was rejected.

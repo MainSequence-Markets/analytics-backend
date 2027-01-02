@@ -21,7 +21,6 @@ from typing import Annotated, Any, Literal
 
 import pandas as pd
 from fastapi import APIRouter, Body, HTTPException, Query
-from msm.api.http import TabularFrameResponse
 
 from api.app.contracts.portfolio_analytics.api import (
     CorrelationRequest,
@@ -40,6 +39,7 @@ from api.app.contracts.portfolio_analytics.api import (
     RuntimeWaitStage,
     TokenExposureRequest,
 )
+from api.app.contracts.tabular_frame import TabularFrameResponse
 from api.app.dependencies import (
     REQUEST_RUNTIME_TIMEOUT,
     MarketsRuntimeFailed,

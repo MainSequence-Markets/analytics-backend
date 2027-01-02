@@ -15,7 +15,6 @@ from typing import Annotated, Literal, ParamSpec, TypeVar
 
 from fastapi import APIRouter, Body, HTTPException, Query
 from fastapi.concurrency import run_in_threadpool
-from msm.api.http import TabularFrameResponse
 
 from api.app.contracts.fixed_income_analytics import (
     BondComparisonFiltersResponse,
@@ -35,6 +34,7 @@ from api.app.contracts.fixed_income_analytics import (
     TiieMBondRelativeValueRequest,
     TiieMBondRelativeValueResponse,
 )
+from api.app.contracts.tabular_frame import TabularFrameResponse
 from api.app.dependencies import (
     MarketsRuntimeFailed,
     MarketsRuntimeStarting,

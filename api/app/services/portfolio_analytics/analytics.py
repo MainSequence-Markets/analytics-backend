@@ -8,8 +8,8 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-from msm.api.http import TabularFrameResponse
 
+from api.app.contracts.tabular_frame import TabularFrameResponse
 from api.app.services.portfolio_sources.markets_portfolios import (
     snapshot,
 )

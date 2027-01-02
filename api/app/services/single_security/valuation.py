@@ -6,7 +6,6 @@ import datetime as dt
 from typing import Any
 
 import pandas as pd
-from msm.api.http import TabularFrameResponse
 from msm_pricing.scenarios.curves import (
     CurveBumpSpec,
     CurveScenario,
@@ -16,6 +15,7 @@ from msm_pricing.scenarios.curves import (
 from msm_pricing.scenarios.valuation import compute_observed_z_spread_overlays
 
 from api.app.contracts import valuation_frames
+from api.app.contracts.tabular_frame import TabularFrameResponse
 from api.app.services.curve_analytics import controller as curve_controller
 from api.app.services.valuation import (
     position_sources,
